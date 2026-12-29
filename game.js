@@ -217,6 +217,169 @@ function updatePlayer(dt) {
   player.animTimer += dt * (player.state === "run" ? 10 : 3);
 }
 
+// ==========================================
+// PHASE 4: TIDEPOOL-EDDY BOLOMETER RIG
+// ==========================================
+
+const bolometerRig = {
+  nodes: [
+    {
+      id: "A",
+      label: "NODE A",
+      x: 155,
+      y: 332,
+      radius: 14,
+      active: true,
+      resonating: false,
+      energy: 1,
+      pulsePhase: 0,
+    },
+    {
+      id: "B",
+      label: "NODE B",
+      x: 350,
+      y: 457,
+      radius: 14,
+      active: false,
+      resonating: false,
+      energy: 0.2,
+      pulsePhase: Math.PI,
+    },
+  ],
+  draggedNode: null,
+  dragStartX: 0,
+  dragStartY: 0,
+  hasDragged: false,
+};
+
+/**
+ * Check if a sensor node is positioned within a tidepool's resonance zone.
+ */
+function isNodeInTidepool(node) {
+  for (const pool of TIDEPOOLS) {
+    const dx = (node.x - pool.x) / (pool.rx * 1.15);
+    const dy = (node.y - pool.y) / (pool.ry * 2.0);
+    if (dx * dx + dy * dy <= 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Toggle the nearest bolometer node to the player.
+ */
+function toggleNearestNode() {
+  const px = player.x + player.width / 2;
+  const py = player.y + player.height / 2;
+  let nearest = null;
+  let minDist = 75;
+
+  for (const node of bolometerRig.nodes) {
+    const d = Math.hypot(node.x - px, node.y - py);
+    if (d < minDist) {
+      minDist = d;
+      nearest = node;
+    }
+  }
+
+  if (nearest) {
+    nearest.active = !nearest.active;
+  }
+}
+
+/**
+ * Update bolometer rig states, resonance, and energy levels.
+ * @param {number} dt
+ */
+function updateBolometerRig(dt) {
+  for (const node of bolometerRig.nodes) {
+    node.resonating = node.active && isNodeInTidepool(node);
+    const targetEnergy = node.active ? (node.resonating ? 1.0 : 0.7) : 0.15;
+    node.energy += (targetEnergy - node.energy) * Math.min(1, dt * 6);
+    node.pulsePhase += dt * (node.active ? 4.5 : 1.2);
+  }
+}
+
+/**
+ * Render the two connected bolometer sensor nodes and their energy tether.
+ */
+function renderBolometerRig() {
+  const [nodeA, nodeB] = bolometerRig.nodes;
+  const bothActive = nodeA.active && nodeB.active;
+  const t = gameState.animTime;
+
+  // 1. Connecting energy cable/tether between Node A and Node B
+  ctx.save();
+  ctx.beginPath();
+  const midX = (nodeA.x + nodeB.x) / 2;
+  const midY = (nodeA.y + nodeB.y) / 2 + 28;
+  ctx.moveTo(nodeA.x, nodeA.y);
+  ctx.quadraticCurveTo(midX, midY, nodeB.x, nodeB.y);
+  ctx.strokeStyle = bothActive ? "rgba(56, 189, 248, 0.75)" : "rgba(100, 116, 139, 0.45)";
+  ctx.lineWidth = bothActive ? 3 : 2;
+  ctx.stroke();
+
+  // Animated energy pulse along the tether when active
+  if (nodeA.active || nodeB.active) {
+    const pulseT = (t * 0.8) % 1;
+    const invT = 1 - pulseT;
+    const px = invT * invT * nodeA.x + 2 * invT * pulseT * midX + pulseT * pulseT * nodeB.x;
+    const py = invT * invT * nodeA.y + 2 * invT * pulseT * midY + pulseT * pulseT * nodeB.y;
+
+    ctx.fillStyle = bothActive ? "#34d399" : "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(px, py, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 2. Render each sensor node
+  for (const node of bolometerRig.nodes) {
+    const glowRadius = 22 + Math.sin(node.pulsePhase) * 5;
+    const glowColor = node.resonating
+      ? "rgba(52, 211, 153, 0.45)"
+      : node.active
+        ? "rgba(56, 189, 248, 0.35)"
+        : "rgba(148, 163, 184, 0.12)";
+
+    // Outer glow
+    const grad = ctx.createRadialGradient(node.x, node.y, 2, node.x, node.y, glowRadius);
+    grad.addColorStop(0, glowColor);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, glowRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eddy coil ring
+    ctx.strokeStyle = node.active ? "#38bdf8" : "#475569";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Metallic housing
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, node.radius - 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing indicator core
+    ctx.fillStyle = node.resonating ? "#34d399" : node.active ? "#38bdf8" : "#64748b";
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Node label & state
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "10px monospace";
+    ctx.textAlign = "center";
+    const statusText = node.resonating ? "RESONATING" : node.active ? "ACTIVE" : "STANDBY";
+    ctx.fillText(`${node.label} [${statusText}]`, node.x, node.y - 20);
+  }
+}
+
 // Input state: keyboard
 const keys = {};
 
@@ -254,6 +417,8 @@ function initInputs() {
     // Quick state transitions for testing Phase 1 setup
     if (event.code === "Space" && gameState.current === STATES.MENU) {
       gameState.current = STATES.PLAYING;
+    } else if (event.code === "KeyE" && gameState.current === STATES.PLAYING) {
+      toggleNearestNode();
     } else if (event.code === "KeyP" || event.code === "Escape") {
       if (gameState.current === STATES.PLAYING) {
         gameState.current = STATES.PAUSED;
@@ -269,6 +434,15 @@ function initInputs() {
 
   canvas.addEventListener("mousemove", (event) => {
     updateMousePosition(event);
+
+    if (bolometerRig.draggedNode && gameState.current === STATES.PLAYING) {
+      const dist = Math.hypot(mouse.x - bolometerRig.dragStartX, mouse.y - bolometerRig.dragStartY);
+      if (dist > 4) {
+        bolometerRig.hasDragged = true;
+      }
+      bolometerRig.draggedNode.x = Math.max(24, Math.min(GAME_WIDTH - 24, mouse.x));
+      bolometerRig.draggedNode.y = Math.max(24, Math.min(FLOOR_Y - 12, mouse.y));
+    }
   });
 
   canvas.addEventListener("mousedown", (event) => {
@@ -279,6 +453,19 @@ function initInputs() {
 
       if (gameState.current === STATES.MENU) {
         gameState.current = STATES.PLAYING;
+        return;
+      }
+
+      if (gameState.current === STATES.PLAYING) {
+        for (const node of bolometerRig.nodes) {
+          if (Math.hypot(mouse.x - node.x, mouse.y - node.y) <= node.radius + 6) {
+            bolometerRig.draggedNode = node;
+            bolometerRig.dragStartX = mouse.x;
+            bolometerRig.dragStartY = mouse.y;
+            bolometerRig.hasDragged = false;
+            break;
+          }
+        }
       }
     }
   });
@@ -286,6 +473,12 @@ function initInputs() {
   window.addEventListener("mouseup", (event) => {
     if (event.button === 0) {
       mouse.isDown = false;
+      if (bolometerRig.draggedNode) {
+        if (!bolometerRig.hasDragged) {
+          bolometerRig.draggedNode.active = !bolometerRig.draggedNode.active;
+        }
+        bolometerRig.draggedNode = null;
+      }
     }
   });
 }
@@ -300,6 +493,7 @@ function update(dt) {
   if (gameState.current === STATES.PLAYING) {
     gameState.elapsedTime += dt;
     updatePlayer(dt);
+    updateBolometerRig(dt);
   }
 
   // Update floating motes and water bubbles
@@ -569,6 +763,7 @@ function renderPlayer() {
  */
 function render() {
   renderEnvironment();
+  renderBolometerRig();
   renderPlayer();
 
   // Header / HUD bar
