@@ -1807,6 +1807,114 @@ function renderPlayer() {
 }
 
 /**
+ * Render the complete unified gameplay HUD (Phase 13):
+ * level, heat count, mapping %, sensor direction, dash availability, and hazard warnings.
+ */
+function renderGameplayHUD() {
+  const total = HEAT_SOURCES.length;
+  const mapped = heatMap.records.length;
+  const pct = total > 0 ? Math.round((mapped / total) * 100) : 0;
+  const selectedNode = bolometerRig.nodes[bolometerRig.selectedIndex];
+  const deg = selectedNode ? Math.round((selectedNode.angle * 180) / Math.PI) : 0;
+  const blink = Math.sin(gameState.animTime * 8) > 0;
+
+  ctx.save();
+
+  // Top HUD bar backdrop
+  ctx.fillStyle = "rgba(5, 9, 20, 0.78)";
+  ctx.fillRect(0, 0, GAME_WIDTH, 42);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, 42);
+  ctx.lineTo(GAME_WIDTH, 42);
+  ctx.stroke();
+
+  // Top-left: Title + Level + Heat Detection + Mapping %
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "bold 13px 'Segoe UI', sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("G0931 HALCYON BOLOMETER", 16, 19);
+
+  ctx.font = "bold 11px monospace";
+  ctx.fillStyle = moonTide.level >= 2 ? "#38bdf8" : "#34d399";
+  ctx.fillText(`LVL ${moonTide.level}${moonTide.level >= 2 ? " [MOON-TIDE]" : ""}`, 16, 35);
+
+  ctx.fillStyle = "#fdba74";
+  ctx.fillText(`HEAT: ${mapped}/${total} (${pct}%)`, 155, 35);
+
+  // Top-right: Sensor Direction + Score + State/Time
+  ctx.textAlign = "right";
+  ctx.font = "11px monospace";
+  ctx.fillStyle = "#bae6fd";
+  const nodeLabel = selectedNode ? selectedNode.label : "NODE";
+  ctx.fillText(
+    `${nodeLabel}: ${deg}° | SCORE: ${gameState.score} | ${gameState.current} | ${gameState.elapsedTime.toFixed(1)}s`,
+    GAME_WIDTH - 16,
+    25
+  );
+
+  // Dash availability pill (above bottom-left dual battery gauges)
+  const dashX = 20;
+  const dashY = GAME_HEIGHT - 114;
+  const dashW = 138;
+  const dashH = 20;
+  const hasDashEnergy = batteries[0].charge + batteries[1].charge >= player.dashEnergyCost;
+  const dashReady = player.dashCooldown <= 0 && hasDashEnergy;
+
+  ctx.fillStyle = "rgba(7, 13, 25, 0.82)";
+  ctx.strokeStyle = dashReady
+    ? "#34d399"
+    : !hasDashEnergy
+      ? "#f59e0b"
+      : "rgba(100, 116, 139, 0.5)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(dashX, dashY, dashW, dashH, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  if (player.dashCooldown > 0) {
+    const cdRatio = 1 - player.dashCooldown / player.dashCooldownDuration;
+    ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+    ctx.beginPath();
+    ctx.roundRect(dashX + 2, dashY + 2, (dashW - 4) * cdRatio, dashH - 4, 3);
+    ctx.fill();
+  }
+
+  ctx.font = "bold 10px monospace";
+  ctx.textAlign = "center";
+  ctx.fillStyle = dashReady ? "#d1fae5" : !hasDashEnergy ? "#fde68a" : "#94a3b8";
+  const dashText = dashReady
+    ? "DASH READY [SHIFT]"
+    : !hasDashEnergy
+      ? "DASH: LOW ENERGY"
+      : `DASH CD ${player.dashCooldown.toFixed(1)}s`;
+  ctx.fillText(dashText, dashX + dashW / 2, dashY + 13);
+
+  // Environmental hazard warning banner (top-center when active)
+  const anyCritical = batteries.some((b) => b.warning === "CRITICAL");
+  const hazardActive = moonTide.warningFlash > 0.1 || anyCritical;
+  if (hazardActive && blink && gameState.current === STATES.PLAYING) {
+    const warnMsg = anyCritical ? "⚠ CRITICAL BATTERY LEVEL" : "⚠ MOON-TIDE EDDY DISRUPTION";
+    ctx.fillStyle = "rgba(127, 29, 29, 0.88)";
+    ctx.strokeStyle = "#f87171";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(GAME_WIDTH / 2 - 140, 48, 280, 24, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fee2e2";
+    ctx.font = "bold 11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(warnMsg, GAME_WIDTH / 2, 64);
+  }
+
+  ctx.restore();
+}
+
+/**
  * Render the current frame to the canvas.
  */
 function render() {
@@ -1818,21 +1926,7 @@ function render() {
   renderInteractions();
   renderBatteriesHUD();
   renderHeatMap();
-
-  // Header / HUD bar
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "bold 20px 'Segoe UI', sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText("G0931 HALCYON BOLOMETER", 24, 38);
-
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "14px monospace";
-  ctx.textAlign = "right";
-  ctx.fillText(
-    `STATE: ${gameState.current} | FPS: ${Math.round(gameState.fps)} | TIME: ${gameState.elapsedTime.toFixed(1)}s`,
-    GAME_WIDTH - 24,
-    36
-  );
+  renderGameplayHUD();
 
   // Center status prompt
   ctx.textAlign = "center";
