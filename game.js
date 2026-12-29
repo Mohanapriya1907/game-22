@@ -1312,10 +1312,10 @@ function updateBatteries(dt) {
  */
 function renderBatteriesHUD() {
   const startX = 20;
-  const startY = GAME_HEIGHT - 86;
   const gaugeW = 138;
   const gaugeH = 22;
   const gap = 8;
+  const startY = GAME_HEIGHT - 20 - batteries.length * (gaugeH + gap);
   const blink = Math.sin(gameState.animTime * 8) > 0;
 
   ctx.save();
@@ -1905,9 +1905,9 @@ function renderGameplayHUD() {
     25
   );
 
-  // Dash availability pill (above bottom-left dual battery gauges)
+  // Dash availability pill (dynamically positioned above battery gauges)
   const dashX = 20;
-  const dashY = GAME_HEIGHT - 114;
+  const dashY = GAME_HEIGHT - 20 - batteries.length * 30 - 28;
   const dashW = 138;
   const dashH = 20;
   const hasDashEnergy = batteries[0].charge + batteries[1].charge >= player.dashEnergyCost;
