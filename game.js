@@ -582,6 +582,10 @@ function initInputs() {
       gameState.current === STATES.PLAYING
     ) {
       tryStartDash();
+    } else if (event.code === "Digit1") {
+      moonTide.level = 1;
+    } else if (event.code === "Digit2") {
+      moonTide.level = 2;
     } else if (event.code === "KeyP" || event.code === "Escape") {
       if (gameState.current === STATES.PLAYING) {
         gameState.current = STATES.PAUSED;
@@ -1210,6 +1214,174 @@ function renderBatteriesHUD() {
   ctx.restore();
 }
 
+// ==========================================
+// PHASE 11: MOON-TIDE EDDIES (LEVEL 2 HAZARDS)
+// ==========================================
+
+const moonTide = {
+  level: 1, // Press 2 to enter Level 2 (Moon-Tide Eddies), 1 for Level 1
+  cycleTime: 0,
+  tideFactor: 0, // 0..1 receding/rising moon-tide cycle
+  warningFlash: 0,
+  eddies: [
+    { x: 260, y: 420, radius: 34, vx: 65, minX: 140, maxX: 430, spin: 0 },
+    { x: 640, y: 310, radius: 38, vx: -78, minX: 470, maxX: 820, spin: 1.5 },
+    { x: 500, y: 495, radius: 30, vx: 90, minX: 220, maxX: 780, spin: 3.1 },
+  ],
+  barriers: [
+    { x: 390, baseY: 365, w: 32, maxH: 110, phase: 0 },
+    { x: 615, baseY: 420, w: 34, maxH: 125, phase: Math.PI },
+  ],
+};
+
+/**
+ * Update moving moon-tide eddies, rising pathway barriers, and player collisions.
+ * @param {number} dt
+ */
+function updateMoonTide(dt) {
+  if (moonTide.level < 2) return;
+
+  moonTide.cycleTime += dt;
+  moonTide.tideFactor = (Math.sin(moonTide.cycleTime * 0.7) + 1) / 2;
+  moonTide.warningFlash = Math.max(0, moonTide.warningFlash - dt * 2.5);
+
+  const px = player.x + player.width / 2;
+  const py = player.y + player.height / 2;
+
+  // Move swirling eddies and check player collision
+  for (const eddy of moonTide.eddies) {
+    eddy.x += eddy.vx * dt;
+    eddy.spin += dt * (eddy.vx > 0 ? 4.5 : -4.5);
+
+    if (eddy.x < eddy.minX) {
+      eddy.x = eddy.minX;
+      eddy.vx = Math.abs(eddy.vx);
+    } else if (eddy.x > eddy.maxX) {
+      eddy.x = eddy.maxX;
+      eddy.vx = -Math.abs(eddy.vx);
+    }
+
+    const dx = px - eddy.x;
+    const dy = py - eddy.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < eddy.radius + 14 && !player.isDashing) {
+      // Swirling push current + minor battery disruption
+      const nx = dx / (dist || 1);
+      const ny = dy / (dist || 1);
+      player.vx += nx * 420 * dt;
+      player.vy += ny * 180 * dt;
+      batteries[0].charge = Math.max(0, batteries[0].charge - 6 * dt);
+      batteries[1].charge = Math.max(0, batteries[1].charge - 6 * dt);
+      moonTide.warningFlash = 0.85;
+    }
+  }
+
+  // Update progressively blocked pathway barriers
+  for (const b of moonTide.barriers) {
+    const wave = (Math.sin(moonTide.cycleTime * 0.9 + b.phase) + 1) / 2;
+    b.currentH = wave * b.maxH;
+    b.currentY = b.baseY - b.currentH;
+    b.isWarning = wave > 0.25 && wave < 0.65;
+
+    if (
+      b.currentH > 20 &&
+      !player.isDashing &&
+      player.x < b.x + b.w &&
+      player.x + player.width > b.x &&
+      player.y < b.currentY + b.currentH &&
+      player.y + player.height > b.currentY
+    ) {
+      if (px < b.x + b.w / 2) {
+        player.x = b.x - player.width;
+      } else {
+        player.x = b.x + b.w;
+      }
+      player.vx = -player.vx * 0.4;
+      moonTide.warningFlash = 0.7;
+    }
+  }
+}
+
+/**
+ * Render animated moon-tide eddies, pathway barriers, and warning indicators.
+ */
+function renderMoonTide() {
+  if (moonTide.level < 2) return;
+
+  ctx.save();
+
+  // Subtle moonlight hazard tint
+  ctx.fillStyle = "rgba(56, 189, 248, 0.04)";
+  ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+  // 1. Progressively blocked water-current barriers
+  for (const b of moonTide.barriers) {
+    if (b.currentH > 4) {
+      const grad = ctx.createLinearGradient(b.x, b.currentY, b.x, b.baseY);
+      grad.addColorStop(0, "rgba(125, 211, 252, 0.75)");
+      grad.addColorStop(1, "rgba(14, 116, 144, 0.45)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.currentY, b.w, b.currentH, 6);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(224, 242, 254, 0.6)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Warning indicator when rising/blocking
+    if (b.isWarning) {
+      const blink = Math.sin(gameState.animTime * 10) > 0;
+      if (blink) {
+        ctx.fillStyle = "#facc15";
+        ctx.font = "bold 14px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("▲", b.x + b.w / 2, b.baseY - b.currentH - 8);
+      }
+    }
+  }
+
+  // 2. Moving swirling moon-tide eddies
+  for (const eddy of moonTide.eddies) {
+    const grad = ctx.createRadialGradient(eddy.x, eddy.y, 4, eddy.x, eddy.y, eddy.radius);
+    grad.addColorStop(0, "rgba(186, 230, 253, 0.5)");
+    grad.addColorStop(0.6, "rgba(14, 165, 233, 0.25)");
+    grad.addColorStop(1, "rgba(14, 165, 233, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(eddy.x, eddy.y, eddy.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Animated spinning vortex arcs
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.8)";
+    ctx.lineWidth = 2;
+    for (let ring = 0; ring < 2; ring++) {
+      const r = eddy.radius * (0.45 + ring * 0.35);
+      const start = eddy.spin + ring * Math.PI;
+      ctx.beginPath();
+      ctx.arc(eddy.x, eddy.y, r, start, start + Math.PI * 1.15);
+      ctx.stroke();
+    }
+
+    // Hazard marker
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 10px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("EDDY", eddy.x, eddy.y + eddy.radius + 12);
+  }
+
+  // 3. Brief edge flash on collision
+  if (moonTide.warningFlash > 0) {
+    ctx.strokeStyle = `rgba(244, 63, 94, ${moonTide.warningFlash * 0.7})`;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, GAME_WIDTH - 8, GAME_HEIGHT - 8);
+  }
+
+  ctx.restore();
+}
+
 /**
  * Update game logic for the current frame.
  * @param {number} dt - Delta time in seconds.
@@ -1224,6 +1396,7 @@ function update(dt) {
     updateBatteries(dt);
     updateHeatSources(dt);
     updateHeatMap(dt);
+    updateMoonTide(dt);
   }
 
   // Update floating motes and water bubbles
@@ -1506,6 +1679,7 @@ function renderPlayer() {
  */
 function render() {
   renderEnvironment();
+  renderMoonTide();
   renderHeatSources();
   renderBolometerRig();
   renderPlayer();
