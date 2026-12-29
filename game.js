@@ -233,6 +233,8 @@ const bolometerRig = {
       resonating: false,
       energy: 1,
       pulsePhase: 0,
+      angle: 0.25,
+      beamLength: 320,
     },
     {
       id: "B",
@@ -244,8 +246,12 @@ const bolometerRig = {
       resonating: false,
       energy: 0.2,
       pulsePhase: Math.PI,
+      angle: -0.65,
+      beamLength: 320,
     },
   ],
+  selectedIndex: 0,
+  aimingWithMouse: false,
   draggedNode: null,
   dragStartX: 0,
   dragStartY: 0,
@@ -293,6 +299,18 @@ function toggleNearestNode() {
  * @param {number} dt
  */
 function updateBolometerRig(dt) {
+  // Keyboard rotation for the selected sensor node (J/L or [ / ])
+  const selectedNode = bolometerRig.nodes[bolometerRig.selectedIndex];
+  if (selectedNode) {
+    const rotSpeed = 2.4;
+    if (keys["KeyJ"] || keys["BracketLeft"]) {
+      selectedNode.angle -= rotSpeed * dt;
+    }
+    if (keys["KeyL"] || keys["BracketRight"]) {
+      selectedNode.angle += rotSpeed * dt;
+    }
+  }
+
   for (const node of bolometerRig.nodes) {
     node.resonating = node.active && isNodeInTidepool(node);
     const targetEnergy = node.active ? (node.resonating ? 1.0 : 0.7) : 0.15;
@@ -334,8 +352,55 @@ function renderBolometerRig() {
   }
   ctx.restore();
 
-  // 2. Render each sensor node
-  for (const node of bolometerRig.nodes) {
+  // 2. Render radiant aiming beams for active sensor nodes
+  for (let i = 0; i < bolometerRig.nodes.length; i++) {
+    const node = bolometerRig.nodes[i];
+    if (!node.active) continue;
+
+    const endX = node.x + Math.cos(node.angle) * node.beamLength;
+    const endY = node.y + Math.sin(node.angle) * node.beamLength;
+    const beamColor = node.resonating ? "52, 211, 153" : "56, 189, 248";
+
+    ctx.save();
+    // Outer soft beam glow
+    const beamGrad = ctx.createLinearGradient(node.x, node.y, endX, endY);
+    beamGrad.addColorStop(0, `rgba(${beamColor}, 0.55)`);
+    beamGrad.addColorStop(0.7, `rgba(${beamColor}, 0.22)`);
+    beamGrad.addColorStop(1, `rgba(${beamColor}, 0)`);
+
+    ctx.strokeStyle = beamGrad;
+    ctx.lineWidth = node.resonating ? 10 : 7;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(node.x, node.y);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+
+    // Animated dashed core beam
+    ctx.strokeStyle = `rgba(248, 250, 252, 0.8)`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 10]);
+    ctx.lineDashOffset = -t * 90;
+    ctx.beginPath();
+    ctx.moveTo(node.x, node.y);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Emitter direction indicator on node rim
+    const tipX = node.x + Math.cos(node.angle) * (node.radius + 5);
+    const tipY = node.y + Math.sin(node.angle) * (node.radius + 5);
+    ctx.fillStyle = "#f8fafc";
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 3. Render each sensor node
+  for (let i = 0; i < bolometerRig.nodes.length; i++) {
+    const node = bolometerRig.nodes[i];
+    const isSelected = i === bolometerRig.selectedIndex;
     const glowRadius = 22 + Math.sin(node.pulsePhase) * 5;
     const glowColor = node.resonating
       ? "rgba(52, 211, 153, 0.45)"
@@ -370,6 +435,17 @@ function renderBolometerRig() {
     ctx.beginPath();
     ctx.arc(node.x, node.y, 5, 0, Math.PI * 2);
     ctx.fill();
+
+    // Selection ring for keyboard/mouse aiming
+    if (isSelected) {
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.75)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.radius + 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     // Node label & state
     ctx.fillStyle = "#cbd5e1";
@@ -419,6 +495,8 @@ function initInputs() {
       gameState.current = STATES.PLAYING;
     } else if (event.code === "KeyE" && gameState.current === STATES.PLAYING) {
       toggleNearestNode();
+    } else if (event.code === "KeyQ" && gameState.current === STATES.PLAYING) {
+      bolometerRig.selectedIndex = (bolometerRig.selectedIndex + 1) % bolometerRig.nodes.length;
     } else if (event.code === "KeyP" || event.code === "Escape") {
       if (gameState.current === STATES.PLAYING) {
         gameState.current = STATES.PAUSED;
@@ -435,6 +513,13 @@ function initInputs() {
   canvas.addEventListener("mousemove", (event) => {
     updateMousePosition(event);
 
+    if (bolometerRig.aimingWithMouse && gameState.current === STATES.PLAYING) {
+      const selected = bolometerRig.nodes[bolometerRig.selectedIndex];
+      if (selected) {
+        selected.angle = Math.atan2(mouse.y - selected.y, mouse.x - selected.x);
+      }
+    }
+
     if (bolometerRig.draggedNode && gameState.current === STATES.PLAYING) {
       const dist = Math.hypot(mouse.x - bolometerRig.dragStartX, mouse.y - bolometerRig.dragStartY);
       if (dist > 4) {
@@ -445,9 +530,21 @@ function initInputs() {
     }
   });
 
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+
   canvas.addEventListener("mousedown", (event) => {
+    updateMousePosition(event);
+
+    if (event.button === 2 && gameState.current === STATES.PLAYING) {
+      bolometerRig.aimingWithMouse = true;
+      const selected = bolometerRig.nodes[bolometerRig.selectedIndex];
+      if (selected) {
+        selected.angle = Math.atan2(mouse.y - selected.y, mouse.x - selected.x);
+      }
+      return;
+    }
+
     if (event.button === 0) {
-      updateMousePosition(event);
       mouse.isDown = true;
       mouse.justPressed = true;
 
@@ -457,8 +554,10 @@ function initInputs() {
       }
 
       if (gameState.current === STATES.PLAYING) {
-        for (const node of bolometerRig.nodes) {
+        for (let i = 0; i < bolometerRig.nodes.length; i++) {
+          const node = bolometerRig.nodes[i];
           if (Math.hypot(mouse.x - node.x, mouse.y - node.y) <= node.radius + 6) {
+            bolometerRig.selectedIndex = i;
             bolometerRig.draggedNode = node;
             bolometerRig.dragStartX = mouse.x;
             bolometerRig.dragStartY = mouse.y;
@@ -471,6 +570,9 @@ function initInputs() {
   });
 
   window.addEventListener("mouseup", (event) => {
+    if (event.button === 2) {
+      bolometerRig.aimingWithMouse = false;
+    }
     if (event.button === 0) {
       mouse.isDown = false;
       if (bolometerRig.draggedNode) {
