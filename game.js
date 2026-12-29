@@ -247,13 +247,30 @@ function updatePlayer(dt) {
     }
   }
 
-  // Environmental horizontal boundaries
-  if (player.x < 16) {
-    player.x = 16;
+  // Environmental horizontal boundaries (dark chamber walls)
+  const clampedPlayer = clampToChamber(player.x + player.width / 2, player.y + player.height / 2, player.width / 2);
+  if (player.x < 36) {
+    player.x = 36;
     player.vx = 0;
-  } else if (player.x + player.width > GAME_WIDTH - 16) {
-    player.x = GAME_WIDTH - 16 - player.width;
+  } else if (player.x + player.width > GAME_WIDTH - 36) {
+    player.x = GAME_WIDTH - 36 - player.width;
     player.vx = 0;
+  }
+
+  // Mild water drag when moving through a tidepool
+  if (isPlayerInTidepool() && !player.isDashing) {
+    player.vx *= 0.94;
+  }
+
+  // Update carried bolometer node position
+  if (bolometerRig.carriedNode) {
+    const targetPos = clampToChamber(
+      player.x + player.width / 2 + player.facing * 20,
+      player.y + player.height / 2,
+      14
+    );
+    bolometerRig.carriedNode.x = targetPos.x;
+    bolometerRig.carriedNode.y = targetPos.y;
   }
 
   // Move Y & resolve vertical platform collisions
@@ -333,10 +350,122 @@ const bolometerRig = {
   selectedIndex: 0,
   aimingWithMouse: false,
   draggedNode: null,
+  carriedNode: null, // Phase 12: Node carried by player with [F]
   dragStartX: 0,
   dragStartY: 0,
   hasDragged: false,
 };
+
+// ==========================================
+// PHASE 12: COLLISION & INTERACTION
+// ==========================================
+
+/**
+ * Find the nearest bolometer node within interaction range of the player.
+ */
+function getNearbyNode(maxDist = 64) {
+  const px = player.x + player.width / 2;
+  const py = player.y + player.height / 2;
+  let nearest = null;
+  let minDist = maxDist;
+
+  for (let i = 0; i < bolometerRig.nodes.length; i++) {
+    const node = bolometerRig.nodes[i];
+    const d = Math.hypot(node.x - px, node.y - py);
+    if (d < minDist) {
+      minDist = d;
+      nearest = { node, index: i, dist: d };
+    }
+  }
+  return nearest;
+}
+
+/**
+ * Clamp a coordinate pair inside the dark chamber walls and floor.
+ */
+function clampToChamber(x, y, pad = 18) {
+  const minX = 36 + pad;
+  const maxX = GAME_WIDTH - 36 - pad;
+  const minY = 48 + pad;
+  const maxY = FLOOR_Y - 12;
+  return {
+    x: Math.max(minX, Math.min(maxX, x)),
+    y: Math.max(minY, Math.min(maxY, y)),
+  };
+}
+
+/**
+ * Check if the player is currently standing in any tidepool obstacle.
+ */
+function isPlayerInTidepool() {
+  const px = player.x + player.width / 2;
+  const py = player.y + player.height;
+  for (const pool of TIDEPOOLS) {
+    const dx = (px - pool.x) / pool.rx;
+    const dy = (py - pool.y) / (pool.ry * 2.2);
+    if (dx * dx + dy * dy <= 1) {
+      return pool;
+    }
+  }
+  return null;
+}
+
+/**
+ * Pick up or drop the nearest bolometer node using [F].
+ */
+function toggleCarryNode() {
+  if (bolometerRig.carriedNode) {
+    const clamped = clampToChamber(bolometerRig.carriedNode.x, bolometerRig.carriedNode.y, 14);
+    bolometerRig.carriedNode.x = clamped.x;
+    bolometerRig.carriedNode.y = clamped.y;
+    bolometerRig.carriedNode = null;
+    return;
+  }
+
+  const nearby = getNearbyNode(64);
+  if (nearby) {
+    bolometerRig.carriedNode = nearby.node;
+    bolometerRig.selectedIndex = nearby.index;
+  }
+}
+
+/**
+ * Render diegetic interaction prompts and tidepool contact ripples.
+ */
+function renderInteractions() {
+  const pool = isPlayerInTidepool();
+  if (pool) {
+    ctx.save();
+    ctx.strokeStyle = `${pool.color}99`;
+    ctx.lineWidth = 1.5;
+    const rippleR = 14 + Math.sin(gameState.animTime * 8) * 4;
+    ctx.beginPath();
+    ctx.ellipse(player.x + player.width / 2, player.y + player.height, rippleR, 4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (gameState.current !== STATES.PLAYING) return;
+
+  const nearby = getNearbyNode(64);
+  if (nearby && !bolometerRig.carriedNode) {
+    const { node } = nearby;
+    ctx.save();
+    ctx.fillStyle = "rgba(7, 13, 25, 0.85)";
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(node.x - 56, node.y + 18, 112, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#e0f2fe";
+    ctx.font = "9px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("[E] TOGGLE  [F] MOVE", node.x, node.y + 30);
+    ctx.restore();
+  }
+}
 
 /**
  * Check if a sensor node is positioned within a tidepool's resonance zone.
@@ -575,6 +704,8 @@ function initInputs() {
       gameState.current = STATES.PLAYING;
     } else if (event.code === "KeyE" && gameState.current === STATES.PLAYING) {
       toggleNearestNode();
+    } else if (event.code === "KeyF" && gameState.current === STATES.PLAYING) {
+      toggleCarryNode();
     } else if (event.code === "KeyQ" && gameState.current === STATES.PLAYING) {
       bolometerRig.selectedIndex = (bolometerRig.selectedIndex + 1) % bolometerRig.nodes.length;
     } else if (
@@ -614,8 +745,9 @@ function initInputs() {
       if (dist > 4) {
         bolometerRig.hasDragged = true;
       }
-      bolometerRig.draggedNode.x = Math.max(24, Math.min(GAME_WIDTH - 24, mouse.x));
-      bolometerRig.draggedNode.y = Math.max(24, Math.min(FLOOR_Y - 12, mouse.y));
+      const clamped = clampToChamber(mouse.x, mouse.y, 14);
+      bolometerRig.draggedNode.x = clamped.x;
+      bolometerRig.draggedNode.y = clamped.y;
     }
   });
 
@@ -1683,6 +1815,7 @@ function render() {
   renderHeatSources();
   renderBolometerRig();
   renderPlayer();
+  renderInteractions();
   renderBatteriesHUD();
   renderHeatMap();
 
