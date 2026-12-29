@@ -785,8 +785,20 @@ function initInputs() {
       mouse.isDown = true;
       mouse.justPressed = true;
 
-      if (gameState.current === STATES.MENU) {
-        gameState.current = STATES.PLAYING;
+      if (gameState.current !== STATES.PLAYING) {
+        const buttons = getOverlayButtons();
+        for (const btn of buttons) {
+          if (
+            mouse.x >= btn.x &&
+            mouse.x <= btn.x + btn.w &&
+            mouse.y >= btn.y &&
+            mouse.y <= btn.y + btn.h
+          ) {
+            soundFX.playToggle(true);
+            btn.action();
+            return;
+          }
+        }
         return;
       }
 
@@ -1988,20 +2000,34 @@ function render() {
   renderHeatMap();
   renderGameplayHUD();
 
-  // Center status prompt
+  // Center status prompt & interactive menu overlays (Phase 19)
   ctx.textAlign = "center";
   if (gameState.current === STATES.MENU) {
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 28px 'Segoe UI', sans-serif";
-    ctx.fillText("SYSTEM INITIALIZED", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 16);
+    ctx.save();
+    ctx.fillStyle = "rgba(5, 9, 20, 0.62)";
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "16px 'Segoe UI', sans-serif";
-    ctx.fillText("Press SPACE or Click to begin", GAME_WIDTH / 2, GAME_HEIGHT / 2 + 20);
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 34px 'Segoe UI', sans-serif";
+    ctx.fillText("G0931 HALCYON BOLOMETER", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 64);
+
+    ctx.fillStyle = "#bae6fd";
+    ctx.font = "14px monospace";
+    ctx.fillText("Tidepool-Eddy Thermal Expedition", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 36);
+
+    renderOverlayButtons();
+    ctx.restore();
   } else if (gameState.current === STATES.PAUSED) {
+    ctx.save();
+    ctx.fillStyle = "rgba(5, 9, 20, 0.68)";
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
     ctx.fillStyle = "#f59e0b";
-    ctx.font = "bold 28px 'Segoe UI', sans-serif";
-    ctx.fillText("PAUSED", GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    ctx.font = "bold 30px 'Segoe UI', sans-serif";
+    ctx.fillText("PAUSED", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 38);
+
+    renderOverlayButtons();
+    ctx.restore();
   } else if (gameState.current === STATES.VICTORY || gameState.current === STATES.GAMEOVER) {
     const isWin = gameState.current === STATES.VICTORY;
     ctx.save();
@@ -2010,27 +2036,21 @@ function render() {
 
     ctx.fillStyle = isWin ? "#34d399" : "#f87171";
     ctx.font = "bold 36px 'Segoe UI', sans-serif";
-    ctx.fillText(isWin ? "VICTORY" : "GAME OVER", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 42);
+    ctx.fillText(isWin ? "VICTORY" : "GAME OVER", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 52);
 
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "14px monospace";
-    ctx.fillText(gameState.endReason, GAME_WIDTH / 2, GAME_HEIGHT / 2 - 8);
+    ctx.fillText(gameState.endReason, GAME_WIDTH / 2, GAME_HEIGHT / 2 - 20);
 
     ctx.fillStyle = "#bae6fd";
     ctx.font = "13px monospace";
     ctx.fillText(
       `SCORE: ${gameState.score}  |  TIME: ${gameState.elapsedTime.toFixed(1)}s  |  MAPPED: ${heatMap.records.length}/${HEAT_SOURCES.length}`,
       GAME_WIDTH / 2,
-      GAME_HEIGHT / 2 + 22
+      GAME_HEIGHT / 2 + 12
     );
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "13px 'Segoe UI', sans-serif";
-    const actionHint =
-      isWin && moonTide.level === 1
-        ? "Press [2] for Level 2  •  Press [R] or [ENTER] to Replay"
-        : "Press [R] or [ENTER] to Retry  •  [1]/[2] Switch Level";
-    ctx.fillText(actionHint, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 56);
+    renderOverlayButtons();
     ctx.restore();
   }
 
@@ -2306,6 +2326,93 @@ const soundFX = {
     this.playTone(587.33, 0.36, "triangle", 0.06, 0.18);
   },
 };
+
+// ==========================================
+// PHASE 19: MAIN MENU & GAME FLOW BUTTONS
+// ==========================================
+
+let activeOverlayButtons = [];
+
+/**
+ * Compute clickable UI buttons based on current game state.
+ */
+function getOverlayButtons() {
+  const cx = GAME_WIDTH / 2;
+  const cy = GAME_HEIGHT / 2;
+
+  if (gameState.current === STATES.MENU) {
+    return [
+      { label: "START GAME", x: cx - 110, y: cy - 8, w: 220, h: 40, action: () => startLevel(1), accent: "#38bdf8" },
+      { label: "LEVEL 1: COVE", x: cx - 145, y: cy + 48, w: 138, h: 32, action: () => startLevel(1), accent: "#34d399" },
+      { label: "LEVEL 2: EDDIES", x: cx + 7, y: cy + 48, w: 138, h: 32, action: () => startLevel(2), accent: "#a78bfa" },
+    ];
+  }
+
+  if (gameState.current === STATES.PAUSED) {
+    return [
+      { label: "RESUME", x: cx - 95, y: cy - 12, w: 190, h: 34, action: () => { gameState.current = STATES.PLAYING; }, accent: "#34d399" },
+      { label: "RESTART LEVEL", x: cx - 95, y: cy + 32, w: 190, h: 34, action: () => startLevel(moonTide.level), accent: "#38bdf8" },
+      { label: "EXIT TO MENU", x: cx - 95, y: cy + 76, w: 190, h: 34, action: () => { gameState.current = STATES.MENU; }, accent: "#f87171" },
+    ];
+  }
+
+  if (gameState.current === STATES.VICTORY || gameState.current === STATES.GAMEOVER) {
+    const isWin = gameState.current === STATES.VICTORY;
+    const buttons = [];
+    let y = cy + 46;
+    if (isWin && moonTide.level === 1) {
+      buttons.push({ label: "NEXT LEVEL (LVL 2)", x: cx - 110, y, w: 220, h: 34, action: () => startLevel(2), accent: "#34d399" });
+      y += 42;
+    }
+    buttons.push({ label: "RESTART LEVEL", x: cx - 110, y, w: 220, h: 34, action: () => startLevel(moonTide.level), accent: "#38bdf8" });
+    y += 42;
+    buttons.push({ label: "EXIT TO MENU", x: cx - 110, y, w: 220, h: 34, action: () => { gameState.current = STATES.MENU; }, accent: "#f87171" });
+    return buttons;
+  }
+
+  return [];
+}
+
+/**
+ * Start or restart a level cleanly into PLAYING state.
+ */
+function startLevel(levelNum) {
+  gameState.current = STATES.PLAYING;
+  gameState.elapsedTime = 0;
+  gameState.score = 0;
+  gameState.eddyExposure = 0;
+  gameState.endReason = "";
+  loadLevel(levelNum);
+}
+
+/**
+ * Render clickable overlay buttons with hover feedback.
+ */
+function renderOverlayButtons() {
+  activeOverlayButtons = getOverlayButtons();
+  for (const btn of activeOverlayButtons) {
+    const hovered =
+      mouse.x >= btn.x &&
+      mouse.x <= btn.x + btn.w &&
+      mouse.y >= btn.y &&
+      mouse.y <= btn.y + btn.h;
+
+    ctx.save();
+    ctx.fillStyle = hovered ? `${btn.accent}33` : "rgba(15, 23, 42, 0.88)";
+    ctx.strokeStyle = hovered ? btn.accent : `${btn.accent}88`;
+    ctx.lineWidth = hovered ? 2 : 1.3;
+    ctx.beginPath();
+    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = hovered ? "#ffffff" : "#e2e8f0";
+    ctx.font = "bold 12px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2 + 4);
+    ctx.restore();
+  }
+}
 
 /**
  * Bootstrap the game.
