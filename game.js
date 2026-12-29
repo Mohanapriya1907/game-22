@@ -85,6 +85,138 @@ const PARTICLES = Array.from({ length: 42 }, (_, i) => ({
   phase: i * 0.7,
 }));
 
+// ==========================================
+// PHASE 3: PLAYER CHARACTER & MOVEMENT
+// ==========================================
+
+const FLOOR_Y = GAME_HEIGHT - 44;
+
+const player = {
+  x: 170,
+  y: 280,
+  width: 26,
+  height: 38,
+  vx: 0,
+  vy: 0,
+  speed: 240,
+  accel: 1800,
+  friction: 1500,
+  jumpForce: 490,
+  gravity: 1150,
+  onGround: false,
+  facing: 1, // 1 = right, -1 = left
+  animTimer: 0,
+  state: "idle", // "idle" | "run" | "jump"
+};
+
+/**
+ * Axis-Aligned Bounding Box (AABB) overlap check.
+ */
+function rectsOverlap(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.height > b.y
+  );
+}
+
+/**
+ * Update player movement, physics, collisions, and animation state.
+ * @param {number} dt
+ */
+function updatePlayer(dt) {
+  const moveLeft = keys["ArrowLeft"] || keys["KeyA"];
+  const moveRight = keys["ArrowRight"] || keys["KeyD"];
+  const jumpPressed = keys["ArrowUp"] || keys["KeyW"] || keys["Space"];
+
+  // Horizontal acceleration & friction
+  if (moveLeft && !moveRight) {
+    player.vx = Math.max(player.vx - player.accel * dt, -player.speed);
+    player.facing = -1;
+  } else if (moveRight && !moveLeft) {
+    player.vx = Math.min(player.vx + player.accel * dt, player.speed);
+    player.facing = 1;
+  } else {
+    if (player.vx > 0) {
+      player.vx = Math.max(0, player.vx - player.friction * dt);
+    } else if (player.vx < 0) {
+      player.vx = Math.min(0, player.vx + player.friction * dt);
+    }
+  }
+
+  // Jump
+  if (jumpPressed && player.onGround) {
+    player.vy = -player.jumpForce;
+    player.onGround = false;
+  }
+
+  // Gravity
+  player.vy += player.gravity * dt;
+  if (player.vy > 700) player.vy = 700;
+
+  // Move X & resolve horizontal platform collisions
+  player.x += player.vx * dt;
+  for (const plat of PLATFORMS) {
+    if (rectsOverlap(player, plat)) {
+      if (player.vx > 0) {
+        player.x = plat.x - player.width;
+        player.vx = 0;
+      } else if (player.vx < 0) {
+        player.x = plat.x + plat.w;
+        player.vx = 0;
+      }
+    }
+  }
+
+  // Environmental horizontal boundaries
+  if (player.x < 16) {
+    player.x = 16;
+    player.vx = 0;
+  } else if (player.x + player.width > GAME_WIDTH - 16) {
+    player.x = GAME_WIDTH - 16 - player.width;
+    player.vx = 0;
+  }
+
+  // Move Y & resolve vertical platform collisions
+  player.y += player.vy * dt;
+  player.onGround = false;
+
+  for (const plat of PLATFORMS) {
+    if (rectsOverlap(player, plat)) {
+      if (player.vy > 0) {
+        player.y = plat.y - player.height;
+        player.vy = 0;
+        player.onGround = true;
+      } else if (player.vy < 0) {
+        player.y = plat.y + plat.h;
+        player.vy = 0;
+      }
+    }
+  }
+
+  // Environmental vertical boundaries (ceiling & cove floor)
+  if (player.y < 0) {
+    player.y = 0;
+    player.vy = 0;
+  }
+  if (player.y + player.height >= FLOOR_Y) {
+    player.y = FLOOR_Y - player.height;
+    player.vy = 0;
+    player.onGround = true;
+  }
+
+  // Animation state
+  if (!player.onGround) {
+    player.state = "jump";
+  } else if (Math.abs(player.vx) > 15) {
+    player.state = "run";
+  } else {
+    player.state = "idle";
+  }
+  player.animTimer += dt * (player.state === "run" ? 10 : 3);
+}
+
 // Input state: keyboard
 const keys = {};
 
@@ -167,6 +299,7 @@ function update(dt) {
 
   if (gameState.current === STATES.PLAYING) {
     gameState.elapsedTime += dt;
+    updatePlayer(dt);
   }
 
   // Update floating motes and water bubbles
@@ -373,10 +506,70 @@ function renderEnvironment() {
 }
 
 /**
+ * Render the animated player character.
+ */
+function renderPlayer() {
+  const cx = player.x + player.width / 2;
+  const bob = player.state === "idle" ? Math.sin(player.animTimer) * 1.5 : 0;
+  const legSwing = player.state === "run" ? Math.sin(player.animTimer) * 6 : 0;
+
+  ctx.save();
+  ctx.translate(cx, player.y + player.height);
+  ctx.scale(player.facing, 1);
+
+  // Subtle player aura
+  const aura = ctx.createRadialGradient(0, -18, 2, 0, -18, 26);
+  aura.addColorStop(0, "rgba(56, 189, 248, 0.22)");
+  aura.addColorStop(1, "rgba(56, 189, 248, 0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, -18, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Legs
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-4, -12);
+  ctx.lineTo(-4 + legSwing, -2);
+  ctx.moveTo(4, -12);
+  ctx.lineTo(4 - legSwing, -2);
+  ctx.stroke();
+
+  // Bolometer backpack
+  ctx.fillStyle = "#0284c7";
+  ctx.beginPath();
+  ctx.roundRect(-11, -26 + bob, 6, 14, 2);
+  ctx.fill();
+
+  // Torso
+  ctx.fillStyle = "#1e293b";
+  ctx.beginPath();
+  ctx.roundRect(-7, -27 + bob, 14, 16, 4);
+  ctx.fill();
+
+  // Helmet / Head
+  ctx.fillStyle = "#e2e8f0";
+  ctx.beginPath();
+  ctx.arc(0, -32 + bob, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Glowing visor
+  ctx.fillStyle = "#38bdf8";
+  ctx.beginPath();
+  ctx.roundRect(1, -35 + bob, 7, 5, 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
  * Render the current frame to the canvas.
  */
 function render() {
   renderEnvironment();
+  renderPlayer();
 
   // Header / HUD bar
   ctx.fillStyle = "#e2e8f0";
