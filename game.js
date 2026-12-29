@@ -585,6 +585,170 @@ function initInputs() {
   });
 }
 
+// ==========================================
+// PHASE 6: HIDDEN HEAT SOURCES
+// ==========================================
+
+const HEAT_SOURCES = [
+  {
+    id: "hs-1",
+    name: "THERMAL VENT α",
+    x: 68,
+    y: 165,
+    intensity: 0.85,
+    detectionRadius: 28,
+    state: "hidden", // "hidden" | "discovered"
+    heatProgress: 0,
+    pulsePhase: 0.4,
+  },
+  {
+    id: "hs-2",
+    name: "EMBER RIFT β",
+    x: 52,
+    y: 390,
+    intensity: 0.72,
+    detectionRadius: 26,
+    state: "hidden",
+    heatProgress: 0,
+    pulsePhase: 1.8,
+  },
+  {
+    id: "hs-3",
+    name: "FUMAROLE γ",
+    x: 882,
+    y: 140,
+    intensity: 0.92,
+    detectionRadius: 30,
+    state: "hidden",
+    heatProgress: 0,
+    pulsePhase: 2.9,
+  },
+  {
+    id: "hs-4",
+    name: "CORE SEEP δ",
+    x: 895,
+    y: 345,
+    intensity: 0.65,
+    detectionRadius: 26,
+    state: "hidden",
+    heatProgress: 0,
+    pulsePhase: 4.1,
+  },
+  {
+    id: "hs-5",
+    name: "CALDERA NODE ε",
+    x: 520,
+    y: 92,
+    intensity: 0.78,
+    detectionRadius: 28,
+    state: "hidden",
+    heatProgress: 0,
+    pulsePhase: 5.2,
+  },
+];
+
+/**
+ * Shortest distance from point (px, py) to line segment (x1, y1)-(x2, y2).
+ */
+function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/**
+ * Check active radiant sensor beams against hidden heat sources.
+ * @param {number} dt
+ */
+function updateHeatSources(dt) {
+  for (const source of HEAT_SOURCES) {
+    source.pulsePhase += dt * (2.5 + source.intensity * 2.5);
+
+    if (source.state === "discovered") continue;
+
+    let detected = false;
+    for (const node of bolometerRig.nodes) {
+      if (!node.active) continue;
+      const endX = node.x + Math.cos(node.angle) * node.beamLength;
+      const endY = node.y + Math.sin(node.angle) * node.beamLength;
+      const dist = pointToSegmentDistance(source.x, source.y, node.x, node.y, endX, endY);
+      if (dist <= source.detectionRadius) {
+        detected = true;
+        break;
+      }
+    }
+
+    if (detected) {
+      source.heatProgress = Math.min(1, source.heatProgress + dt * 2.2);
+      if (source.heatProgress >= 1) {
+        source.state = "discovered";
+        gameState.score += Math.round(source.intensity * 100);
+      }
+    } else {
+      source.heatProgress = Math.max(0, source.heatProgress - dt * 0.6);
+    }
+  }
+}
+
+/**
+ * Render only discovered heat sources (hidden ones remain invisible).
+ */
+function renderHeatSources() {
+  for (const source of HEAT_SOURCES) {
+    if (source.state !== "discovered") continue;
+
+    const pulse = Math.sin(source.pulsePhase) * 4;
+    const outerRadius = 22 + source.intensity * 18 + pulse;
+
+    // Warm thermal glow
+    const grad = ctx.createRadialGradient(
+      source.x,
+      source.y,
+      2,
+      source.x,
+      source.y,
+      outerRadius
+    );
+    grad.addColorStop(0, "rgba(255, 237, 213, 0.95)");
+    grad.addColorStop(0.35, `rgba(251, 146, 60, ${0.65 * source.intensity})`);
+    grad.addColorStop(0.7, `rgba(239, 68, 68, ${0.3 * source.intensity})`);
+    grad.addColorStop(1, "rgba(239, 68, 68, 0)");
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(source.x, source.y, outerRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Detection ring
+    ctx.strokeStyle = "rgba(251, 146, 60, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(source.x, source.y, source.detectionRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Bright core
+    ctx.fillStyle = "#fff7ed";
+    ctx.beginPath();
+    ctx.arc(source.x, source.y, 4 + source.intensity * 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Label
+    ctx.fillStyle = "#fed7aa";
+    ctx.font = "10px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `${source.name} [${Math.round(source.intensity * 100)}%]`,
+      source.x,
+      source.y - source.detectionRadius - 6
+    );
+  }
+}
+
 /**
  * Update game logic for the current frame.
  * @param {number} dt - Delta time in seconds.
@@ -596,6 +760,7 @@ function update(dt) {
     gameState.elapsedTime += dt;
     updatePlayer(dt);
     updateBolometerRig(dt);
+    updateHeatSources(dt);
   }
 
   // Update floating motes and water bubbles
@@ -865,6 +1030,7 @@ function renderPlayer() {
  */
 function render() {
   renderEnvironment();
+  renderHeatSources();
   renderBolometerRig();
   renderPlayer();
 
