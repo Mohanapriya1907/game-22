@@ -15,6 +15,7 @@ const STATES = {
   MENU: "MENU",
   PLAYING: "PLAYING",
   PAUSED: "PAUSED",
+  VICTORY: "VICTORY",
   GAMEOVER: "GAMEOVER",
 };
 
@@ -26,6 +27,8 @@ const gameState = {
   animTime: 0,
   lastTimestamp: 0,
   fps: 0,
+  endReason: "",
+  eddyExposure: 0, // Unrecoverable hazard exposure timer
 };
 
 // ==========================================
@@ -702,7 +705,16 @@ function initInputs() {
     }
 
     // Quick state transitions for testing Phase 1 setup
-    if (event.code === "Space" && gameState.current === STATES.MENU) {
+    if (
+      (event.code === "KeyR" || event.code === "Enter") &&
+      (gameState.current === STATES.VICTORY || gameState.current === STATES.GAMEOVER)
+    ) {
+      gameState.current = STATES.PLAYING;
+      gameState.elapsedTime = 0;
+      gameState.score = 0;
+      gameState.eddyExposure = 0;
+      loadLevel(moonTide.level);
+    } else if (event.code === "Space" && gameState.current === STATES.MENU) {
       gameState.current = STATES.PLAYING;
     } else if (event.code === "KeyE" && gameState.current === STATES.PLAYING) {
       toggleNearestNode();
@@ -901,6 +913,14 @@ function recordHeatSource(source) {
   heatMap.toastMessage = `MAPPED: ${source.name} (${Math.round(source.intensity * 100)}%)`;
   heatMap.toastTimer = 2.8;
   soundFX.playDiscovered();
+
+  if (heatMap.records.length === HEAT_SOURCES.length) {
+    gameState.current = STATES.VICTORY;
+    gameState.endReason =
+      moonTide.level === 1
+        ? "SHELTERED COVE FULLY MAPPED"
+        : "ALL DEEP-CHAMBER HEAT SOURCES MAPPED";
+  }
 }
 
 /**
@@ -1412,6 +1432,7 @@ function updateMoonTide(dt) {
       batteries[0].charge = Math.max(0, batteries[0].charge - 6 * dt);
       batteries[1].charge = Math.max(0, batteries[1].charge - 6 * dt);
       moonTide.warningFlash = 0.85;
+      gameState.eddyExposure += dt;
     }
   }
 
@@ -1545,6 +1566,18 @@ function update(dt) {
     if (p.y < -10) {
       p.y = p.isBubble ? GAME_HEIGHT - 15 : GAME_HEIGHT - 80;
       p.x = (p.x + 137) % GAME_WIDTH;
+    }
+  }
+
+  // Check failure conditions (Phase 18)
+  if (gameState.current === STATES.PLAYING) {
+    const allDepleted = batteries.every((b) => b.charge <= 0.1);
+    if (allDepleted && moonTide.warningFlash > 0.2) {
+      gameState.current = STATES.GAMEOVER;
+      gameState.endReason = "TOTAL BOLOMETER ENERGY DEPLETION";
+    } else if (gameState.eddyExposure >= 3.5) {
+      gameState.current = STATES.GAMEOVER;
+      gameState.endReason = "RIG OVERWHELMED BY MOON-TIDE EDDIES";
     }
   }
 
@@ -1969,6 +2002,36 @@ function render() {
     ctx.fillStyle = "#f59e0b";
     ctx.font = "bold 28px 'Segoe UI', sans-serif";
     ctx.fillText("PAUSED", GAME_WIDTH / 2, GAME_HEIGHT / 2);
+  } else if (gameState.current === STATES.VICTORY || gameState.current === STATES.GAMEOVER) {
+    const isWin = gameState.current === STATES.VICTORY;
+    ctx.save();
+    ctx.fillStyle = "rgba(5, 9, 20, 0.78)";
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    ctx.fillStyle = isWin ? "#34d399" : "#f87171";
+    ctx.font = "bold 36px 'Segoe UI', sans-serif";
+    ctx.fillText(isWin ? "VICTORY" : "GAME OVER", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 42);
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "14px monospace";
+    ctx.fillText(gameState.endReason, GAME_WIDTH / 2, GAME_HEIGHT / 2 - 8);
+
+    ctx.fillStyle = "#bae6fd";
+    ctx.font = "13px monospace";
+    ctx.fillText(
+      `SCORE: ${gameState.score}  |  TIME: ${gameState.elapsedTime.toFixed(1)}s  |  MAPPED: ${heatMap.records.length}/${HEAT_SOURCES.length}`,
+      GAME_WIDTH / 2,
+      GAME_HEIGHT / 2 + 22
+    );
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "13px 'Segoe UI', sans-serif";
+    const actionHint =
+      isWin && moonTide.level === 1
+        ? "Press [2] for Level 2  •  Press [R] or [ENTER] to Replay"
+        : "Press [R] or [ENTER] to Retry  •  [1]/[2] Switch Level";
+    ctx.fillText(actionHint, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 56);
+    ctx.restore();
   }
 
   // Mouse reticle
