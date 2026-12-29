@@ -155,6 +155,7 @@ function tryStartDash() {
   player.facing = player.dashDir;
   player.vx = player.dashDir * player.dashSpeed;
   player.vy = 0;
+  soundFX.playDash();
 }
 
 /**
@@ -500,6 +501,7 @@ function toggleNearestNode() {
 
   if (nearest) {
     nearest.active = !nearest.active;
+    soundFX.playToggle(nearest.active);
   }
 }
 
@@ -717,6 +719,8 @@ function initInputs() {
       loadLevel(1);
     } else if (event.code === "Digit2") {
       loadLevel(2);
+    } else if (event.code === "KeyM") {
+      soundFX.muted = !soundFX.muted;
     } else if (event.code === "KeyP" || event.code === "Escape") {
       if (gameState.current === STATES.PLAYING) {
         gameState.current = STATES.PAUSED;
@@ -896,6 +900,7 @@ function recordHeatSource(source) {
   });
   heatMap.toastMessage = `MAPPED: ${source.name} (${Math.round(source.intensity * 100)}%)`;
   heatMap.toastTimer = 2.8;
+  soundFX.playDiscovered();
 }
 
 /**
@@ -1261,6 +1266,7 @@ function updateBatteries(dt) {
     // Two-tier energy warnings
     if (bat.charge <= 12) {
       bat.warning = "CRITICAL";
+      soundFX.playBatteryWarning();
     } else if (bat.charge <= 30) {
       bat.warning = "LOW";
     } else {
@@ -2162,7 +2168,81 @@ function loadLevel(levelNum) {
     heatMap.toastMessage = "LEVEL 2: 3 NODES • 7 HEAT SOURCES • MOON-TIDE EDDIES";
     heatMap.toastTimer = 3.5;
   }
+  soundFX.playLevelStart();
 }
+
+// ==========================================
+// PHASE 17: PROCEDURAL FANTASY AUDIO SYSTEM
+// ==========================================
+
+const soundFX = {
+  ctx: null,
+  muted: false,
+  lastWarningTime: 0,
+
+  ensureContext() {
+    if (this.muted) return null;
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  },
+
+  playTone(freq, duration = 0.18, type = "sine", volume = 0.08, delay = 0) {
+    const audio = this.ensureContext();
+    if (!audio) return;
+
+    const now = audio.currentTime + delay;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(audio.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  },
+
+  playToggle(active) {
+    this.playTone(active ? 523.25 : 329.63, 0.16, "triangle", 0.07);
+    if (active) this.playTone(659.25, 0.2, "sine", 0.05, 0.05);
+  },
+
+  playDash() {
+    this.playTone(220, 0.18, "sawtooth", 0.04);
+    this.playTone(440, 0.14, "sine", 0.05, 0.03);
+  },
+
+  playDiscovered() {
+    this.playTone(523.25, 0.28, "sine", 0.07, 0);
+    this.playTone(659.25, 0.3, "sine", 0.07, 0.08);
+    this.playTone(783.99, 0.42, "triangle", 0.08, 0.16);
+  },
+
+  playBatteryWarning() {
+    const now = performance.now();
+    if (now - this.lastWarningTime < 2200) return;
+    this.lastWarningTime = now;
+    this.playTone(196, 0.14, "square", 0.03, 0);
+    this.playTone(146.83, 0.18, "square", 0.03, 0.16);
+  },
+
+  playLevelStart() {
+    this.playTone(392, 0.24, "sine", 0.05, 0);
+    this.playTone(493.88, 0.28, "sine", 0.05, 0.09);
+    this.playTone(587.33, 0.36, "triangle", 0.06, 0.18);
+  },
+};
 
 /**
  * Bootstrap the game.
