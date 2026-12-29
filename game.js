@@ -2107,14 +2107,27 @@ function loadLevel(levelNum) {
     if (batteries.length > 2) batteries.length = 2;
   }
 
-  // Reset batteries & tune drain rate per level
+  // Phase 16: Balanced battery rates & dash tuning per level
   for (const bat of batteries) {
     bat.charge = bat.capacity;
     bat.warning = "NONE";
     bat.isCharging = false;
-    bat.drainRate = levelNum === 2 ? 8.5 : 6.5;
-    bat.rechargeRate = levelNum === 2 ? 10.5 : 12.0;
+    bat.drainRate = levelNum === 2 ? 7.0 : 5.0;
+    bat.rechargeRate = levelNum === 2 ? 12.5 : 14.0;
   }
+
+  for (const node of bolometerRig.nodes) {
+    node.beamLength = levelNum === 2 ? 320 : 350;
+  }
+
+  player.dashDuration = levelNum === 2 ? 0.22 : 0.24;
+  player.dashCooldownDuration = levelNum === 2 ? 1.05 : 0.95;
+  player.dashEnergyCost = levelNum === 2 ? 16 : 15;
+
+  // Balance Moon-Tide eddy patrol speeds for readable medium difficulty
+  moonTide.eddies[0].vx = 58;
+  moonTide.eddies[1].vx = -68;
+  moonTide.eddies[2].vx = 78;
 
   // Configure heat sources per level
   HEAT_SOURCES.length = 0;
@@ -2133,19 +2146,19 @@ function loadLevel(levelNum) {
   DETECTION_FLASHES.length = 0;
 
   if (levelNum === 1) {
-    HEAT_SOURCES[0].detectionRadius = 34;
-    HEAT_SOURCES[1].detectionRadius = 32;
-    HEAT_SOURCES[2].detectionRadius = 34;
-    HEAT_SOURCES[3].detectionRadius = 32;
-    HEAT_SOURCES[4].detectionRadius = 34;
+    HEAT_SOURCES[0].detectionRadius = 38;
+    HEAT_SOURCES[1].detectionRadius = 36;
+    HEAT_SOURCES[2].detectionRadius = 38;
+    HEAT_SOURCES[3].detectionRadius = 34;
+    HEAT_SOURCES[4].detectionRadius = 36;
     heatMap.toastMessage = "LEVEL 1: SHELTERED COVE — AIM SENSORS TO MAP HEAT";
     heatMap.toastTimer = 3.2;
   } else {
-    HEAT_SOURCES[0].detectionRadius = 26;
-    HEAT_SOURCES[1].detectionRadius = 25;
-    HEAT_SOURCES[2].detectionRadius = 26;
-    HEAT_SOURCES[3].detectionRadius = 24;
-    HEAT_SOURCES[4].detectionRadius = 26;
+    HEAT_SOURCES[0].detectionRadius = 30;
+    HEAT_SOURCES[1].detectionRadius = 28;
+    HEAT_SOURCES[2].detectionRadius = 30;
+    HEAT_SOURCES[3].detectionRadius = 28;
+    HEAT_SOURCES[4].detectionRadius = 30;
     heatMap.toastMessage = "LEVEL 2: 3 NODES • 7 HEAT SOURCES • MOON-TIDE EDDIES";
     heatMap.toastTimer = 3.5;
   }
