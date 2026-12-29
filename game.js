@@ -2007,6 +2007,34 @@ function gameLoop(timestamp) {
   requestAnimationFrame(gameLoop);
 }
 
+// Level 2 additional deep-chamber heat sources
+const LEVEL2_EXTRA_SOURCES = [
+  {
+    id: "hs-6",
+    name: "ABYSS VENT ζ",
+    x: 245,
+    y: 120,
+    intensity: 0.94,
+    detectionRadius: 24,
+    state: "hidden",
+    heatProgress: 0,
+    pulsePhase: 1.3,
+  },
+  {
+    id: "hs-7",
+    name: "TIDAL RIFT η",
+    x: 735,
+    y: 485,
+    intensity: 0.88,
+    detectionRadius: 24,
+    state: "hidden",
+    heatProgress: 0,
+    pulsePhase: 3.7,
+  },
+];
+
+const BASE_HEAT_SOURCES = [...HEAT_SOURCES];
+
 /**
  * Load a level cleanly (Level 1: Sheltered Cove Tidepool, Level 2: Moon-Tide Eddies).
  */
@@ -2024,10 +2052,11 @@ function loadLevel(levelNum) {
   player.dashCooldown = 0;
   player.dashTrail.length = 0;
 
-  // Reset two-node bolometer rig
+  // Reset bolometer rig & batteries based on level
   bolometerRig.carriedNode = null;
   bolometerRig.draggedNode = null;
   bolometerRig.selectedIndex = 0;
+
   bolometerRig.nodes[0].x = 155;
   bolometerRig.nodes[0].y = 332;
   bolometerRig.nodes[0].active = true;
@@ -2038,14 +2067,62 @@ function loadLevel(levelNum) {
   bolometerRig.nodes[1].active = false;
   bolometerRig.nodes[1].angle = -0.65;
 
-  // Reset dual batteries
+  // Level 2 adds a 3rd node (NODE C) and 3rd battery (BAT C)
+  if (levelNum === 2) {
+    if (bolometerRig.nodes.length < 3) {
+      bolometerRig.nodes.push({
+        id: "C",
+        label: "NODE C",
+        x: 770,
+        y: 392,
+        radius: 14,
+        active: false,
+        resonating: false,
+        energy: 0.2,
+        pulsePhase: 2.1,
+        angle: -2.4,
+        beamLength: 320,
+      });
+    } else {
+      bolometerRig.nodes[2].x = 770;
+      bolometerRig.nodes[2].y = 392;
+      bolometerRig.nodes[2].active = false;
+      bolometerRig.nodes[2].angle = -2.4;
+    }
+
+    if (batteries.length < 3) {
+      batteries.push({
+        id: "C",
+        label: "BAT C",
+        charge: 100,
+        capacity: 100,
+        drainRate: 8.5,
+        rechargeRate: 10.5,
+        warning: "NONE",
+        isCharging: false,
+      });
+    }
+  } else {
+    if (bolometerRig.nodes.length > 2) bolometerRig.nodes.length = 2;
+    if (batteries.length > 2) batteries.length = 2;
+  }
+
+  // Reset batteries & tune drain rate per level
   for (const bat of batteries) {
     bat.charge = bat.capacity;
     bat.warning = "NONE";
     bat.isCharging = false;
+    bat.drainRate = levelNum === 2 ? 8.5 : 6.5;
+    bat.rechargeRate = levelNum === 2 ? 10.5 : 12.0;
   }
 
-  // Reset heat sources & heat map records
+  // Configure heat sources per level
+  HEAT_SOURCES.length = 0;
+  HEAT_SOURCES.push(...BASE_HEAT_SOURCES);
+  if (levelNum === 2) {
+    HEAT_SOURCES.push(...LEVEL2_EXTRA_SOURCES);
+  }
+
   for (const source of HEAT_SOURCES) {
     source.state = "hidden";
     source.heatProgress = 0;
@@ -2056,7 +2133,6 @@ function loadLevel(levelNum) {
   DETECTION_FLASHES.length = 0;
 
   if (levelNum === 1) {
-    // Introductory Level 1: slightly more generous radii & calm cove
     HEAT_SOURCES[0].detectionRadius = 34;
     HEAT_SOURCES[1].detectionRadius = 32;
     HEAT_SOURCES[2].detectionRadius = 34;
@@ -2065,13 +2141,13 @@ function loadLevel(levelNum) {
     heatMap.toastMessage = "LEVEL 1: SHELTERED COVE — AIM SENSORS TO MAP HEAT";
     heatMap.toastTimer = 3.2;
   } else {
-    HEAT_SOURCES[0].detectionRadius = 28;
-    HEAT_SOURCES[1].detectionRadius = 26;
-    HEAT_SOURCES[2].detectionRadius = 30;
-    HEAT_SOURCES[3].detectionRadius = 26;
-    HEAT_SOURCES[4].detectionRadius = 28;
-    heatMap.toastMessage = "LEVEL 2: MOON-TIDE EDDIES ACTIVE — DASH THROUGH CURRENTS";
-    heatMap.toastTimer = 3.2;
+    HEAT_SOURCES[0].detectionRadius = 26;
+    HEAT_SOURCES[1].detectionRadius = 25;
+    HEAT_SOURCES[2].detectionRadius = 26;
+    HEAT_SOURCES[3].detectionRadius = 24;
+    HEAT_SOURCES[4].detectionRadius = 26;
+    heatMap.toastMessage = "LEVEL 2: 3 NODES • 7 HEAT SOURCES • MOON-TIDE EDDIES";
+    heatMap.toastTimer = 3.5;
   }
 }
 
