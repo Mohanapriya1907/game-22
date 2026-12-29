@@ -23,9 +23,67 @@ const gameState = {
   current: STATES.MENU,
   score: 0,
   elapsedTime: 0,
+  animTime: 0,
   lastTimestamp: 0,
   fps: 0,
 };
+
+// ==========================================
+// PHASE 2: FANTASY SHELTERED COVE ENVIRONMENT
+// ==========================================
+
+// Rocky platforms (x, y, width, height)
+const PLATFORMS = [
+  // Left upper ledge
+  { x: 40, y: 210, w: 190, h: 28 },
+  // Left mid stepped rock
+  { x: 120, y: 340, w: 210, h: 32 },
+  // Center-left tidepool basin rim
+  { x: 260, y: 465, w: 180, h: 26 },
+  // Center-right elevated arch
+  { x: 470, y: 270, w: 200, h: 26 },
+  // Right upper chamber ledge
+  { x: 710, y: 185, w: 210, h: 30 },
+  // Right lower rocky outcrop
+  { x: 650, y: 400, w: 240, h: 32 },
+];
+
+// Tidepools nestled in rock basins (x, y, rx, ry, color)
+const TIDEPOOLS = [
+  { x: 155, y: 340, rx: 58, ry: 12, color: "#22d3ee" },
+  { x: 350, y: 465, rx: 68, ry: 14, color: "#34d399" },
+  { x: 770, y: 400, rx: 72, ry: 13, color: "#a78bfa" },
+];
+
+// Glowing aquatic plants (x, y, height, segments, color, speed, phase)
+const PLANTS = [
+  { x: 95, y: 540, height: 85, segments: 6, color: "#2dd4bf", speed: 1.6, phase: 0.2 },
+  { x: 130, y: 548, height: 65, segments: 5, color: "#38bdf8", speed: 2.0, phase: 1.1 },
+  { x: 295, y: 465, height: 42, segments: 4, color: "#34d399", speed: 2.3, phase: 2.4 },
+  { x: 410, y: 545, height: 95, segments: 7, color: "#22d3ee", speed: 1.4, phase: 0.8 },
+  { x: 545, y: 550, height: 70, segments: 5, color: "#818cf8", speed: 1.9, phase: 3.1 },
+  { x: 715, y: 400, height: 48, segments: 4, color: "#c084fc", speed: 2.1, phase: 1.7 },
+  { x: 840, y: 542, height: 88, segments: 6, color: "#2dd4bf", speed: 1.5, phase: 2.9 },
+];
+
+// Mystical light shafts from upper cavern opening
+const LIGHT_SHAFTS = [
+  { xTop: 310, xBottom: 190, widthTop: 70, widthBottom: 180, alpha: 0.08 },
+  { xTop: 460, xBottom: 430, widthTop: 95, widthBottom: 240, alpha: 0.11 },
+  { xTop: 610, xBottom: 680, widthTop: 60, widthBottom: 160, alpha: 0.07 },
+];
+
+// Floating mystical motes & rising water bubbles
+const PARTICLES = Array.from({ length: 42 }, (_, i) => ({
+  x: (i * 97) % GAME_WIDTH,
+  y: (i * 61) % GAME_HEIGHT,
+  r: 1.2 + (i % 3) * 0.9,
+  vy: -(8 + (i % 5) * 4),
+  vx: (i % 2 === 0 ? 1 : -1) * (3 + (i % 4)),
+  alpha: 0.25 + (i % 4) * 0.15,
+  isBubble: i % 3 === 0,
+  phase: i * 0.7,
+}));
 
 // Input state: keyboard
 const keys = {};
@@ -105,8 +163,21 @@ function initInputs() {
  * @param {number} dt - Delta time in seconds.
  */
 function update(dt) {
+  gameState.animTime += dt;
+
   if (gameState.current === STATES.PLAYING) {
     gameState.elapsedTime += dt;
+  }
+
+  // Update floating motes and water bubbles
+  for (const p of PARTICLES) {
+    p.y += p.vy * dt;
+    p.x += Math.sin(gameState.animTime * 1.5 + p.phase) * p.vx * dt;
+
+    if (p.y < -10) {
+      p.y = p.isBubble ? GAME_HEIGHT - 15 : GAME_HEIGHT - 80;
+      p.x = (p.x + 137) % GAME_WIDTH;
+    }
   }
 
   // Reset single-frame input flags
@@ -114,29 +185,198 @@ function update(dt) {
 }
 
 /**
+ * Render the fantasy sheltered cove environment.
+ */
+function renderEnvironment() {
+  const t = gameState.animTime;
+
+  // 1. Deep cavern backdrop gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+  bgGrad.addColorStop(0, "#050914");
+  bgGrad.addColorStop(0.55, "#0a1628");
+  bgGrad.addColorStop(1, "#071d2b");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+  // 2. Dark chambers & recessed cavern silhouettes
+  ctx.fillStyle = "#040710";
+  // Left chamber wall
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(140, 0);
+  ctx.lineTo(95, 130);
+  ctx.lineTo(45, 260);
+  ctx.lineTo(75, 420);
+  ctx.lineTo(0, 560);
+  ctx.closePath();
+  ctx.fill();
+
+  // Right chamber wall
+  ctx.beginPath();
+  ctx.moveTo(GAME_WIDTH, 0);
+  ctx.lineTo(GAME_WIDTH - 160, 0);
+  ctx.lineTo(GAME_WIDTH - 105, 150);
+  ctx.lineTo(GAME_WIDTH - 60, 310);
+  ctx.lineTo(GAME_WIDTH - 85, 470);
+  ctx.lineTo(GAME_WIDTH, 580);
+  ctx.closePath();
+  ctx.fill();
+
+  // Ceiling stalactites
+  ctx.fillStyle = "#070c18";
+  const stalactites = [180, 260, 370, 520, 660, 760];
+  for (let i = 0; i < stalactites.length; i++) {
+    const sx = stalactites[i];
+    const sh = 45 + (i % 3) * 24;
+    ctx.beginPath();
+    ctx.moveTo(sx - 22, 0);
+    ctx.lineTo(sx + 22, 0);
+    ctx.lineTo(sx, sh);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 3. Mystical light shafts from upper cavern opening
+  for (const shaft of LIGHT_SHAFTS) {
+    const grad = ctx.createLinearGradient(shaft.xTop, 0, shaft.xBottom, GAME_HEIGHT * 0.85);
+    grad.addColorStop(0, `rgba(125, 211, 252, ${shaft.alpha})`);
+    grad.addColorStop(1, "rgba(125, 211, 252, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(shaft.xTop - shaft.widthTop / 2, 0);
+    ctx.lineTo(shaft.xTop + shaft.widthTop / 2, 0);
+    ctx.lineTo(shaft.xBottom + shaft.widthBottom / 2, GAME_HEIGHT * 0.85);
+    ctx.lineTo(shaft.xBottom - shaft.widthBottom / 2, GAME_HEIGHT * 0.85);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 4. Rocky platforms
+  for (const plat of PLATFORMS) {
+    const rockGrad = ctx.createLinearGradient(plat.x, plat.y, plat.x, plat.y + plat.h);
+    rockGrad.addColorStop(0, "#1e293b");
+    rockGrad.addColorStop(1, "#0f172a");
+    ctx.fillStyle = rockGrad;
+    ctx.beginPath();
+    ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 8);
+    ctx.fill();
+
+    // Subtle rim highlight
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(plat.x + 8, plat.y + 1);
+    ctx.lineTo(plat.x + plat.w - 8, plat.y + 1);
+    ctx.stroke();
+  }
+
+  // 5. Glowing tidepools
+  for (const pool of TIDEPOOLS) {
+    // Outer bioluminescent aura
+    const aura = ctx.createRadialGradient(pool.x, pool.y, 4, pool.x, pool.y, pool.rx * 1.25);
+    aura.addColorStop(0, `${pool.color}44`);
+    aura.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.ellipse(pool.x, pool.y, pool.rx * 1.25, pool.ry * 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pool water surface
+    ctx.fillStyle = `${pool.color}88`;
+    ctx.beginPath();
+    ctx.ellipse(pool.x, pool.y, pool.rx, pool.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Animated ripple ring
+    const rippleScale = 0.55 + (Math.sin(t * 2 + pool.x) + 1) * 0.2;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(pool.x, pool.y, pool.rx * rippleScale, pool.ry * rippleScale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 6. Glowing aquatic plants
+  for (const plant of PLANTS) {
+    const segH = plant.height / plant.segments;
+    let px = plant.x;
+    let py = plant.y;
+
+    ctx.strokeStyle = plant.color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+
+    for (let s = 1; s <= plant.segments; s++) {
+      const sway = Math.sin(t * plant.speed + plant.phase + s * 0.6) * (s * 3.2);
+      px = plant.x + sway;
+      py = plant.y - s * segH;
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Bioluminescent bulb at tip
+    const bulbGlow = ctx.createRadialGradient(px, py, 1, px, py, 16);
+    bulbGlow.addColorStop(0, plant.color);
+    bulbGlow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = bulbGlow;
+    ctx.beginPath();
+    ctx.arc(px, py, 16, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.beginPath();
+    ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 7. Animated cove water at the bottom
+  const waterY = GAME_HEIGHT - 68;
+  ctx.fillStyle = "rgba(14, 116, 144, 0.38)";
+  ctx.beginPath();
+  ctx.moveTo(0, GAME_HEIGHT);
+  for (let x = 0; x <= GAME_WIDTH; x += 20) {
+    const wave = Math.sin(x * 0.02 + t * 2.2) * 5 + Math.cos(x * 0.045 - t * 1.4) * 3;
+    ctx.lineTo(x, waterY + wave);
+  }
+  ctx.lineTo(GAME_WIDTH, GAME_HEIGHT);
+  ctx.closePath();
+  ctx.fill();
+
+  // Water surface shimmer line
+  ctx.strokeStyle = "rgba(103, 232, 249, 0.55)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let x = 0; x <= GAME_WIDTH; x += 20) {
+    const wave = Math.sin(x * 0.02 + t * 2.2) * 5 + Math.cos(x * 0.045 - t * 1.4) * 3;
+    if (x === 0) ctx.moveTo(x, waterY + wave);
+    else ctx.lineTo(x, waterY + wave);
+  }
+  ctx.stroke();
+
+  // 8. Floating mystical motes & bubbles
+  for (const p of PARTICLES) {
+    if (p.isBubble) {
+      ctx.strokeStyle = `rgba(165, 243, 252, ${p.alpha})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r + 1, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = `rgba(196, 181, 253, ${p.alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+/**
  * Render the current frame to the canvas.
  */
 function render() {
-  // Clear canvas
-  ctx.fillStyle = "#0b1220";
-  ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-
-  // Subtle background grid
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
-  ctx.lineWidth = 1;
-  const gridSize = 40;
-  for (let x = 0; x <= GAME_WIDTH; x += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, GAME_HEIGHT);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= GAME_HEIGHT; y += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(GAME_WIDTH, y);
-    ctx.stroke();
-  }
+  renderEnvironment();
 
   // Header / HUD bar
   ctx.fillStyle = "#e2e8f0";
