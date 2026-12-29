@@ -714,9 +714,9 @@ function initInputs() {
     ) {
       tryStartDash();
     } else if (event.code === "Digit1") {
-      moonTide.level = 1;
+      loadLevel(1);
     } else if (event.code === "Digit2") {
-      moonTide.level = 2;
+      loadLevel(2);
     } else if (event.code === "KeyP" || event.code === "Escape") {
       if (gameState.current === STATES.PLAYING) {
         gameState.current = STATES.PAUSED;
@@ -1911,6 +1911,27 @@ function renderGameplayHUD() {
     ctx.fillText(warnMsg, GAME_WIDTH / 2, 64);
   }
 
+  // Level 1 introductory objective hint (bottom-center)
+  if (gameState.current === STATES.PLAYING && moonTide.level === 1) {
+    const mappedCount = heatMap.records.length;
+    let hint = "";
+    if (mappedCount === 0) {
+      hint = "AIM: [J/L] or Right-Click  •  TOGGLE: [E]  •  SWITCH NODE: [Q]";
+    } else if (mappedCount < HEAT_SOURCES.length) {
+      hint = `GREAT! MOVE & AIM SENSORS TO MAP ${HEAT_SOURCES.length - mappedCount} MORE HEAT SOURCE(S)`;
+    } else {
+      hint = "COVE MAPPED! PRESS [2] FOR LEVEL 2 (MOON-TIDE EDDIES)";
+    }
+    ctx.fillStyle = "rgba(7, 13, 25, 0.72)";
+    ctx.beginPath();
+    ctx.roundRect(GAME_WIDTH / 2 - 210, GAME_HEIGHT - 36, 420, 22, 5);
+    ctx.fill();
+    ctx.fillStyle = mappedCount === HEAT_SOURCES.length ? "#34d399" : "#bae6fd";
+    ctx.font = "11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(hint, GAME_WIDTH / 2, GAME_HEIGHT - 21);
+  }
+
   ctx.restore();
 }
 
@@ -1987,10 +2008,79 @@ function gameLoop(timestamp) {
 }
 
 /**
+ * Load a level cleanly (Level 1: Sheltered Cove Tidepool, Level 2: Moon-Tide Eddies).
+ */
+function loadLevel(levelNum) {
+  moonTide.level = levelNum;
+  moonTide.cycleTime = 0;
+  moonTide.warningFlash = 0;
+
+  // Reset player position
+  player.x = 170;
+  player.y = 280;
+  player.vx = 0;
+  player.vy = 0;
+  player.isDashing = false;
+  player.dashCooldown = 0;
+  player.dashTrail.length = 0;
+
+  // Reset two-node bolometer rig
+  bolometerRig.carriedNode = null;
+  bolometerRig.draggedNode = null;
+  bolometerRig.selectedIndex = 0;
+  bolometerRig.nodes[0].x = 155;
+  bolometerRig.nodes[0].y = 332;
+  bolometerRig.nodes[0].active = true;
+  bolometerRig.nodes[0].angle = -0.35;
+
+  bolometerRig.nodes[1].x = 350;
+  bolometerRig.nodes[1].y = 457;
+  bolometerRig.nodes[1].active = false;
+  bolometerRig.nodes[1].angle = -0.65;
+
+  // Reset dual batteries
+  for (const bat of batteries) {
+    bat.charge = bat.capacity;
+    bat.warning = "NONE";
+    bat.isCharging = false;
+  }
+
+  // Reset heat sources & heat map records
+  for (const source of HEAT_SOURCES) {
+    source.state = "hidden";
+    source.heatProgress = 0;
+    source.signalStrength = 0;
+  }
+  heatMap.records.length = 0;
+  heatMap.toastTimer = 0;
+  DETECTION_FLASHES.length = 0;
+
+  if (levelNum === 1) {
+    // Introductory Level 1: slightly more generous radii & calm cove
+    HEAT_SOURCES[0].detectionRadius = 34;
+    HEAT_SOURCES[1].detectionRadius = 32;
+    HEAT_SOURCES[2].detectionRadius = 34;
+    HEAT_SOURCES[3].detectionRadius = 32;
+    HEAT_SOURCES[4].detectionRadius = 34;
+    heatMap.toastMessage = "LEVEL 1: SHELTERED COVE — AIM SENSORS TO MAP HEAT";
+    heatMap.toastTimer = 3.2;
+  } else {
+    HEAT_SOURCES[0].detectionRadius = 28;
+    HEAT_SOURCES[1].detectionRadius = 26;
+    HEAT_SOURCES[2].detectionRadius = 30;
+    HEAT_SOURCES[3].detectionRadius = 26;
+    HEAT_SOURCES[4].detectionRadius = 28;
+    heatMap.toastMessage = "LEVEL 2: MOON-TIDE EDDIES ACTIVE — DASH THROUGH CURRENTS";
+    heatMap.toastTimer = 3.2;
+  }
+}
+
+/**
  * Bootstrap the game.
  */
 function init() {
   initInputs();
+  loadLevel(1);
   requestAnimationFrame(gameLoop);
 }
 
