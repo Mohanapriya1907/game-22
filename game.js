@@ -650,6 +650,153 @@ const HEAT_SOURCES = [
 // Active expanding discovery shockwaves
 const DETECTION_FLASHES = [];
 
+// ==========================================
+// PHASE 8: HEAT MAPPING SYSTEM
+// ==========================================
+
+const heatMap = {
+  records: [],
+  toastMessage: "",
+  toastTimer: 0,
+};
+
+/**
+ * Record a newly discovered heat source into the heat map.
+ */
+function recordHeatSource(source) {
+  if (heatMap.records.some((r) => r.id === source.id)) return;
+  heatMap.records.push({
+    id: source.id,
+    name: source.name,
+    x: source.x,
+    y: source.y,
+    intensity: source.intensity,
+    mappedAt: gameState.elapsedTime,
+  });
+  heatMap.toastMessage = `MAPPED: ${source.name} (${Math.round(source.intensity * 100)}%)`;
+  heatMap.toastTimer = 2.8;
+}
+
+/**
+ * Update heat map feedback timers.
+ */
+function updateHeatMap(dt) {
+  if (heatMap.toastTimer > 0) {
+    heatMap.toastTimer = Math.max(0, heatMap.toastTimer - dt);
+  }
+}
+
+/**
+ * Render the thermal mini-map overlay, progress bar, and mapping toast.
+ */
+function renderHeatMap() {
+  const total = HEAT_SOURCES.length;
+  const mapped = heatMap.records.length;
+  const progress = total > 0 ? mapped / total : 0;
+
+  // 1. Compact mini-map panel (bottom-right)
+  const mapW = 156;
+  const mapH = 98;
+  const mapX = GAME_WIDTH - mapW - 18;
+  const mapY = GAME_HEIGHT - mapH - 18;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(7, 13, 25, 0.82)";
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(mapX, mapY, mapW, mapH, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Header text
+  ctx.fillStyle = "#bae6fd";
+  ctx.font = "bold 10px monospace";
+  ctx.textAlign = "left";
+  ctx.fillText(`HEAT MAP ${mapped}/${total}`, mapX + 8, mapY + 14);
+
+  ctx.fillStyle = "#fb923c";
+  ctx.textAlign = "right";
+  ctx.fillText(`${Math.round(progress * 100)}%`, mapX + mapW - 8, mapY + 14);
+
+  // Progress bar
+  const barX = mapX + 8;
+  const barY = mapY + 20;
+  const barW = mapW - 16;
+  const barH = 5;
+  ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
+  ctx.beginPath();
+  ctx.roundRect(barX, barY, barW, barH, 2);
+  ctx.fill();
+
+  if (progress > 0) {
+    const barGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+    barGrad.addColorStop(0, "#fb923c");
+    barGrad.addColorStop(1, "#34d399");
+    ctx.fillStyle = barGrad;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW * progress, barH, 2);
+    ctx.fill();
+  }
+
+  // Mini-map plot area
+  const plotX = mapX + 8;
+  const plotY = mapY + 31;
+  const plotW = mapW - 16;
+  const plotH = mapH - 38;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.7)";
+  ctx.fillRect(plotX, plotY, plotW, plotH);
+
+  // Plot sensor nodes as tiny cyan dots
+  for (const node of bolometerRig.nodes) {
+    const nx = plotX + (node.x / GAME_WIDTH) * plotW;
+    const ny = plotY + (node.y / GAME_HEIGHT) * plotH;
+    ctx.fillStyle = node.active ? "#38bdf8" : "#64748b";
+    ctx.beginPath();
+    ctx.arc(nx, ny, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Plot mapped heat sources as glowing orange blips
+  for (const rec of heatMap.records) {
+    const rx = plotX + (rec.x / GAME_WIDTH) * plotW;
+    const ry = plotY + (rec.y / GAME_HEIGHT) * plotH;
+    ctx.fillStyle = "rgba(251, 146, 60, 0.35)";
+    ctx.beginPath();
+    ctx.arc(rx, ry, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fdba74";
+    ctx.beginPath();
+    ctx.arc(rx, ry, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Mapping success toast notification
+  if (heatMap.toastTimer > 0) {
+    const alpha = Math.min(1, heatMap.toastTimer * 1.2);
+    ctx.globalAlpha = alpha;
+    const toastW = 290;
+    const toastH = 30;
+    const toastX = (GAME_WIDTH - toastW) / 2;
+    const toastY = 54;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    ctx.strokeStyle = "#34d399";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(toastX, toastY, toastW, toastH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#d1fae5";
+    ctx.font = "bold 12px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(heatMap.toastMessage, GAME_WIDTH / 2, toastY + 19);
+  }
+
+  ctx.restore();
+}
+
 /**
  * Shortest angle difference in radians in [-PI, PI].
  */
@@ -724,6 +871,7 @@ function updateHeatSources(dt) {
       if (source.heatProgress >= 1) {
         source.state = "discovered";
         gameState.score += Math.round(source.intensity * 100);
+        recordHeatSource(source);
         DETECTION_FLASHES.push({
           x: source.x,
           y: source.y,
@@ -849,6 +997,7 @@ function update(dt) {
     updatePlayer(dt);
     updateBolometerRig(dt);
     updateHeatSources(dt);
+    updateHeatMap(dt);
   }
 
   // Update floating motes and water bubbles
@@ -1121,6 +1270,7 @@ function render() {
   renderHeatSources();
   renderBolometerRig();
   renderPlayer();
+  renderHeatMap();
 
   // Header / HUD bar
   ctx.fillStyle = "#e2e8f0";
