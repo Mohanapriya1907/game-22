@@ -985,6 +985,146 @@ function renderHeatSources() {
   }
 }
 
+// ==========================================
+// PHASE 9: DUAL BATTERY SYSTEM
+// ==========================================
+
+const batteries = [
+  {
+    id: "A",
+    label: "BAT A",
+    charge: 100,
+    capacity: 100,
+    drainRate: 6.5,     // % per second when active
+    rechargeRate: 12.0, // % per second when standby
+    warning: "NONE",    // "NONE" | "LOW" | "CRITICAL"
+    isCharging: false,
+  },
+  {
+    id: "B",
+    label: "BAT B",
+    charge: 100,
+    capacity: 100,
+    drainRate: 6.5,
+    rechargeRate: 12.0,
+    warning: "NONE",
+    isCharging: false,
+  },
+];
+
+/**
+ * Update both independent batteries based on sensor node activity and tidepool resonance.
+ * @param {number} dt
+ */
+function updateBatteries(dt) {
+  for (let i = 0; i < batteries.length; i++) {
+    const bat = batteries[i];
+    const node = bolometerRig.nodes[i];
+    if (!node) continue;
+
+    if (node.active) {
+      // Tidepool resonance offsets part of the energy drain
+      const effectiveDrain = node.resonating ? bat.drainRate * 0.4 : bat.drainRate;
+      bat.charge = Math.max(0, bat.charge - effectiveDrain * dt);
+      bat.isCharging = false;
+
+      // Auto-shutoff when depleted
+      if (bat.charge <= 0) {
+        node.active = false;
+      }
+    } else {
+      bat.charge = Math.min(bat.capacity, bat.charge + bat.rechargeRate * dt);
+      bat.isCharging = bat.charge < bat.capacity;
+    }
+
+    // Two-tier energy warnings
+    if (bat.charge <= 12) {
+      bat.warning = "CRITICAL";
+    } else if (bat.charge <= 30) {
+      bat.warning = "LOW";
+    } else {
+      bat.warning = "NONE";
+    }
+  }
+}
+
+/**
+ * Render the two independent battery gauges and energy warnings in the HUD.
+ */
+function renderBatteriesHUD() {
+  const startX = 20;
+  const startY = GAME_HEIGHT - 86;
+  const gaugeW = 138;
+  const gaugeH = 22;
+  const gap = 8;
+  const blink = Math.sin(gameState.animTime * 8) > 0;
+
+  ctx.save();
+  for (let i = 0; i < batteries.length; i++) {
+    const bat = batteries[i];
+    const y = startY + i * (gaugeH + gap);
+    const ratio = bat.charge / bat.capacity;
+
+    // Background pill
+    ctx.fillStyle = "rgba(7, 13, 25, 0.82)";
+    ctx.strokeStyle =
+      bat.warning === "CRITICAL" && blink
+        ? "#ef4444"
+        : bat.warning === "LOW"
+          ? "#f59e0b"
+          : "rgba(56, 189, 248, 0.35)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(startX, y, gaugeW, gaugeH, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Fill bar
+    const fillColor =
+      bat.warning === "CRITICAL"
+        ? "#ef4444"
+        : bat.warning === "LOW"
+          ? "#f59e0b"
+          : bat.isCharging
+            ? "#34d399"
+            : "#38bdf8";
+
+    const innerW = (gaugeW - 56) * ratio;
+    ctx.fillStyle = "rgba(30, 41, 59, 0.85)";
+    ctx.beginPath();
+    ctx.roundRect(startX + 48, y + 5, gaugeW - 56, gaugeH - 10, 3);
+    ctx.fill();
+
+    if (innerW > 0) {
+      ctx.fillStyle = fillColor;
+      ctx.beginPath();
+      ctx.roundRect(startX + 48, y + 5, innerW, gaugeH - 10, 3);
+      ctx.fill();
+    }
+
+    // Label
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "bold 10px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(bat.label, startX + 8, y + 14);
+
+    // Percentage / warning readout to the right
+    ctx.textAlign = "left";
+    ctx.font = "bold 10px monospace";
+    ctx.fillStyle = fillColor;
+    const statusLabel =
+      bat.warning === "CRITICAL"
+        ? `${Math.round(bat.charge)}% ! CRITICAL`
+        : bat.warning === "LOW"
+          ? `${Math.round(bat.charge)}% LOW`
+          : bat.isCharging
+            ? `${Math.round(bat.charge)}% +`
+            : `${Math.round(bat.charge)}%`;
+    ctx.fillText(statusLabel, startX + gaugeW + 8, y + 14);
+  }
+  ctx.restore();
+}
+
 /**
  * Update game logic for the current frame.
  * @param {number} dt - Delta time in seconds.
@@ -996,6 +1136,7 @@ function update(dt) {
     gameState.elapsedTime += dt;
     updatePlayer(dt);
     updateBolometerRig(dt);
+    updateBatteries(dt);
     updateHeatSources(dt);
     updateHeatMap(dt);
   }
@@ -1270,6 +1411,7 @@ function render() {
   renderHeatSources();
   renderBolometerRig();
   renderPlayer();
+  renderBatteriesHUD();
   renderHeatMap();
 
   // Header / HUD bar
