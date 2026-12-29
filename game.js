@@ -647,18 +647,47 @@ const HEAT_SOURCES = [
   },
 ];
 
-/**
- * Shortest distance from point (px, py) to line segment (x1, y1)-(x2, y2).
- */
-function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+// Active expanding discovery shockwaves
+const DETECTION_FLASHES = [];
 
-  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
-  t = Math.max(0, Math.min(1, t));
-  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+/**
+ * Shortest angle difference in radians in [-PI, PI].
+ */
+function angleDiff(a, b) {
+  let diff = a - b;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+/**
+ * Evaluate how strongly an active sensor node detects a heat source
+ * using distance calculation, directional alignment, and detection range.
+ */
+function evaluateSensorDetection(node, source) {
+  if (!node.active) return 0;
+
+  const dx = source.x - node.x;
+  const dy = source.y - node.y;
+  const dist = Math.hypot(dx, dy);
+
+  // Outside detection range
+  if (dist > node.beamLength + source.detectionRadius) {
+    return 0;
+  }
+
+  // Directional alignment check (cosine / angular cone)
+  const targetAngle = Math.atan2(dy, dx);
+  const diff = Math.abs(angleDiff(node.angle, targetAngle));
+  const maxCone = Math.atan2(source.detectionRadius, Math.max(dist, 1));
+
+  if (diff > Math.max(0.14, maxCone)) {
+    return 0;
+  }
+
+  const distFactor = 1 - Math.min(1, dist / (node.beamLength + source.detectionRadius));
+  const alignFactor = 1 - diff / Math.max(0.14, maxCone);
+  return Math.max(0.15, distFactor * 0.45 + alignFactor * 0.55);
 }
 
 /**
@@ -666,28 +695,41 @@ function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
  * @param {number} dt
  */
 function updateHeatSources(dt) {
+  // Update discovery shockwave flashes
+  for (let i = DETECTION_FLASHES.length - 1; i >= 0; i--) {
+    const f = DETECTION_FLASHES[i];
+    f.radius += 140 * dt;
+    f.alpha -= 1.5 * dt;
+    if (f.alpha <= 0) {
+      DETECTION_FLASHES.splice(i, 1);
+    }
+  }
+
   for (const source of HEAT_SOURCES) {
     source.pulsePhase += dt * (2.5 + source.intensity * 2.5);
+    source.signalStrength = 0;
 
-    if (source.state === "discovered") continue;
-
-    let detected = false;
     for (const node of bolometerRig.nodes) {
-      if (!node.active) continue;
-      const endX = node.x + Math.cos(node.angle) * node.beamLength;
-      const endY = node.y + Math.sin(node.angle) * node.beamLength;
-      const dist = pointToSegmentDistance(source.x, source.y, node.x, node.y, endX, endY);
-      if (dist <= source.detectionRadius) {
-        detected = true;
-        break;
+      const strength = evaluateSensorDetection(node, source);
+      if (strength > source.signalStrength) {
+        source.signalStrength = strength;
       }
     }
 
-    if (detected) {
-      source.heatProgress = Math.min(1, source.heatProgress + dt * 2.2);
+    if (source.state === "discovered") continue;
+
+    if (source.signalStrength > 0) {
+      const rate = 1.4 + source.signalStrength * 1.8;
+      source.heatProgress = Math.min(1, source.heatProgress + dt * rate);
       if (source.heatProgress >= 1) {
         source.state = "discovered";
         gameState.score += Math.round(source.intensity * 100);
+        DETECTION_FLASHES.push({
+          x: source.x,
+          y: source.y,
+          radius: 10,
+          alpha: 0.95,
+        });
       }
     } else {
       source.heatProgress = Math.max(0, source.heatProgress - dt * 0.6);
@@ -696,10 +738,56 @@ function updateHeatSources(dt) {
 }
 
 /**
- * Render only discovered heat sources (hidden ones remain invisible).
+ * Render glowing detection effects and discovered heat sources.
  */
 function renderHeatSources() {
+  // Expanding discovery shockwaves
+  for (const f of DETECTION_FLASHES) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(251, 146, 60, ${f.alpha})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   for (const source of HEAT_SOURCES) {
+    // Glowing scan/lock-on effect while targeting a hidden heat source
+    if (source.state === "hidden" && source.heatProgress > 0.05) {
+      const p = source.heatProgress;
+      const scanRadius = 10 + p * source.detectionRadius;
+
+      const scanGrad = ctx.createRadialGradient(
+        source.x,
+        source.y,
+        1,
+        source.x,
+        source.y,
+        scanRadius
+      );
+      scanGrad.addColorStop(0, `rgba(253, 186, 116, ${0.5 * p})`);
+      scanGrad.addColorStop(1, "rgba(251, 146, 60, 0)");
+      ctx.fillStyle = scanGrad;
+      ctx.beginPath();
+      ctx.arc(source.x, source.y, scanRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Progress arc around the hidden source
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.85 * p})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(
+        source.x,
+        source.y,
+        source.detectionRadius * 0.85,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * p
+      );
+      ctx.stroke();
+      continue;
+    }
+
     if (source.state !== "discovered") continue;
 
     const pulse = Math.sin(source.pulsePhase) * 4;
