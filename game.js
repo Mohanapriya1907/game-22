@@ -106,8 +106,56 @@ const player = {
   onGround: false,
   facing: 1, // 1 = right, -1 = left
   animTimer: 0,
-  state: "idle", // "idle" | "run" | "jump"
+  state: "idle", // "idle" | "run" | "jump" | "dash"
+  // Phase 10: High Speed Dash
+  isDashing: false,
+  dashTimer: 0,
+  dashDuration: 0.22,
+  dashCooldown: 0,
+  dashCooldownDuration: 1.1,
+  dashSpeed: 680,
+  dashEnergyCost: 18,
+  dashDir: 1,
+  dashTrail: [],
 };
+
+/**
+ * Attempt to trigger a high-speed dash if off cooldown and enough battery energy exists.
+ */
+function tryStartDash() {
+  if (player.isDashing || player.dashCooldown > 0) return;
+
+  const totalCharge = batteries[0].charge + batteries[1].charge;
+  if (totalCharge < player.dashEnergyCost) return;
+
+  // Drain evenly across both batteries, falling back to the other if one is low
+  let remaining = player.dashEnergyCost;
+  for (const bat of batteries) {
+    const share = Math.min(bat.charge, remaining / (remaining === player.dashEnergyCost ? 2 : 1));
+    bat.charge = Math.max(0, bat.charge - share);
+    remaining -= share;
+  }
+  if (remaining > 0) {
+    for (const bat of batteries) {
+      const take = Math.min(bat.charge, remaining);
+      bat.charge = Math.max(0, bat.charge - take);
+      remaining -= take;
+    }
+  }
+
+  player.isDashing = true;
+  player.dashTimer = player.dashDuration;
+  player.dashCooldown = player.dashCooldownDuration;
+  player.dashDir =
+    keys["ArrowLeft"] || keys["KeyA"]
+      ? -1
+      : keys["ArrowRight"] || keys["KeyD"]
+        ? 1
+        : player.facing;
+  player.facing = player.dashDir;
+  player.vx = player.dashDir * player.dashSpeed;
+  player.vy = 0;
+}
 
 /**
  * Axis-Aligned Bounding Box (AABB) overlap check.
@@ -130,30 +178,60 @@ function updatePlayer(dt) {
   const moveRight = keys["ArrowRight"] || keys["KeyD"];
   const jumpPressed = keys["ArrowUp"] || keys["KeyW"] || keys["Space"];
 
-  // Horizontal acceleration & friction
-  if (moveLeft && !moveRight) {
-    player.vx = Math.max(player.vx - player.accel * dt, -player.speed);
-    player.facing = -1;
-  } else if (moveRight && !moveLeft) {
-    player.vx = Math.min(player.vx + player.accel * dt, player.speed);
-    player.facing = 1;
-  } else {
-    if (player.vx > 0) {
-      player.vx = Math.max(0, player.vx - player.friction * dt);
-    } else if (player.vx < 0) {
-      player.vx = Math.min(0, player.vx + player.friction * dt);
+  // Update dash cooldown and afterimage trail
+  if (player.dashCooldown > 0) {
+    player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+  }
+  for (let i = player.dashTrail.length - 1; i >= 0; i--) {
+    player.dashTrail[i].alpha -= dt * 4.5;
+    if (player.dashTrail[i].alpha <= 0) {
+      player.dashTrail.splice(i, 1);
     }
   }
 
-  // Jump
-  if (jumpPressed && player.onGround) {
-    player.vy = -player.jumpForce;
-    player.onGround = false;
-  }
+  // Handle active dash vs normal movement
+  if (player.isDashing) {
+    player.dashTimer -= dt;
+    player.vx = player.dashDir * player.dashSpeed;
+    player.vy = 0;
 
-  // Gravity
-  player.vy += player.gravity * dt;
-  if (player.vy > 700) player.vy = 700;
+    player.dashTrail.push({
+      x: player.x + player.width / 2,
+      y: player.y + player.height,
+      facing: player.facing,
+      alpha: 0.55,
+    });
+
+    if (player.dashTimer <= 0) {
+      player.isDashing = false;
+      player.vx *= 0.45;
+    }
+  } else {
+    // Horizontal acceleration & friction
+    if (moveLeft && !moveRight) {
+      player.vx = Math.max(player.vx - player.accel * dt, -player.speed);
+      player.facing = -1;
+    } else if (moveRight && !moveLeft) {
+      player.vx = Math.min(player.vx + player.accel * dt, player.speed);
+      player.facing = 1;
+    } else {
+      if (player.vx > 0) {
+        player.vx = Math.max(0, player.vx - player.friction * dt);
+      } else if (player.vx < 0) {
+        player.vx = Math.min(0, player.vx + player.friction * dt);
+      }
+    }
+
+    // Jump
+    if (jumpPressed && player.onGround) {
+      player.vy = -player.jumpForce;
+      player.onGround = false;
+    }
+
+    // Gravity
+    player.vy += player.gravity * dt;
+    if (player.vy > 700) player.vy = 700;
+  }
 
   // Move X & resolve horizontal platform collisions
   player.x += player.vx * dt;
@@ -207,7 +285,9 @@ function updatePlayer(dt) {
   }
 
   // Animation state
-  if (!player.onGround) {
+  if (player.isDashing) {
+    player.state = "dash";
+  } else if (!player.onGround) {
     player.state = "jump";
   } else if (Math.abs(player.vx) > 15) {
     player.state = "run";
@@ -497,6 +577,11 @@ function initInputs() {
       toggleNearestNode();
     } else if (event.code === "KeyQ" && gameState.current === STATES.PLAYING) {
       bolometerRig.selectedIndex = (bolometerRig.selectedIndex + 1) % bolometerRig.nodes.length;
+    } else if (
+      (event.code === "ShiftLeft" || event.code === "ShiftRight" || event.code === "KeyK") &&
+      gameState.current === STATES.PLAYING
+    ) {
+      tryStartDash();
     } else if (event.code === "KeyP" || event.code === "Escape") {
       if (gameState.current === STATES.PLAYING) {
         gameState.current = STATES.PAUSED;
@@ -1348,6 +1433,19 @@ function renderEnvironment() {
  * Render the animated player character.
  */
 function renderPlayer() {
+  // Phase 10: Dash afterimage trail
+  for (const ghost of player.dashTrail) {
+    ctx.save();
+    ctx.globalAlpha = ghost.alpha;
+    ctx.translate(ghost.x, ghost.y);
+    ctx.scale(ghost.facing, 1);
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.roundRect(-8, -32, 16, 26, 6);
+    ctx.fill();
+    ctx.restore();
+  }
+
   const cx = player.x + player.width / 2;
   const bob = player.state === "idle" ? Math.sin(player.animTimer) * 1.5 : 0;
   const legSwing = player.state === "run" ? Math.sin(player.animTimer) * 6 : 0;
